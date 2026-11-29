@@ -7,6 +7,7 @@ import { TwitchAuth, BOT_SCOPES } from './twitch/auth.js';
 import { HelixClient } from './twitch/helix.js';
 import { EventSubClient } from './twitch/eventsub.js';
 import { StreamElementsSource } from './sources/streamelements.js';
+import { YouTubeChat } from './youtube.js';
 import { createServer } from './server.js';
 import { API_LEVEL, APP_VERSION, BUILD_ID, codeChangedSinceStart } from './version.js';
 import { isManaged } from './updates.js';
@@ -637,6 +638,10 @@ function testModeration(text, role = 'everyone', draft) {
 }
 
 let eventsub = null;
+const YT_FILE = path.join(DATA_DIR, 'youtube.json');
+let ytSettings = { channel: '' };
+try { ytSettings = { ...ytSettings, ...JSON.parse(fs.readFileSync(YT_FILE, 'utf8')) }; } catch { /* mai impostato */ }
+const youtube = new YouTubeChat();
 const streamelements = env.STREAMELEMENTS_JWT ? new StreamElementsSource({ jwt: env.STREAMELEMENTS_JWT }) : null;
 
 /** Musicante (stesso Raspberry, porta 3200) sta scaricando? Se non risponde, non blocca niente. */
@@ -740,6 +745,7 @@ const app = {
       },
       sources: {
         streamelements: streamelements?.status ?? 'disattivato',
+        youtube: ytSettings.channel ? youtube.status : 'disattivato',
         kofi: env.KOFI_VERIFICATION_TOKEN ? 'attivo' : 'disattivato',
         webhook: env.DONATION_WEBHOOK_SECRET ? 'attivo' : 'disattivato',
       },
@@ -921,6 +927,15 @@ auth.on('unauthorized', () => {
   app.broadcastState();
 });
 
+// chat di YouTube (solo lettura): i messaggi nella chat di OBS con quelli di Twitch, Super Chat e membri come alert
+youtube.on('message', (m) => {
+  liveStats.chat(m.login, m.name);
+  if (shouldShow(m, config.get().chatOverlay, { commandPrefix: config.get().commands?.prefix })) chatFeed.push(m);
+});
+youtube.on('notification', (n) => manager.ingest(n));
+youtube.on('status', () => app.broadcastState());
+if (ytSettings.channel) youtube.start(ytSettings.channel);
+
 if (streamelements) {
   streamelements.on('notification', (n) => manager.ingest(n));
   streamelements.on('status', () => app.broadcastState());
@@ -1029,6 +1044,19 @@ app.remote = {
   refresh: refreshRemote,
 };
 app.httpsCertificate = () => caFile;
+// chat di YouTube: il canale (o il link della live) da seguire; vuoto = spenta
+app.youtube = {
+  get: () => ({ channel: ytSettings.channel, ...youtube.state() }),
+  set(channel) {
+    ytSettings = { channel: String(channel ?? '').trim().slice(0, 200) };
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(YT_FILE, JSON.stringify(ytSettings, null, 2));
+    if (ytSettings.channel) youtube.start(ytSettings.channel);
+    else youtube.stop();
+    app.broadcastState();
+    return app.youtube.get();
+  },
+};
 
 // Numero del processo: serve allo script di OBS per spegnere il programma quando gira nascosto.
 const PID_FILE = path.join(DATA_DIR, 'twitchgestor.pid');

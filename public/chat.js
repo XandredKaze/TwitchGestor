@@ -75,10 +75,16 @@
       }
       if (b.children.length) who.append(b);
     }
+    if (m.platform === 'youtube') who.append(el('span', 'yt', '▶')); // dalla chat di YouTube
     who.append(el('span', 'name', m.name), el('span', 'sep', ':'));
     const text = el('span', 'text');
     for (const f of m.fragments ?? [{ type: 'text', text: m.text }]) {
-      if (f.type === 'emote' && f.id) {
+      if (f.type === 'emote' && f.url) { // emoji del canale YouTube
+        const img = el('img', 'emote');
+        img.src = f.url;
+        img.alt = f.text;
+        text.append(img);
+      } else if (f.type === 'emote' && f.id) {
         const img = el('img', 'emote');
         img.src = `https://static-cdn.jtvnw.net/emoticons/v2/${encodeURIComponent(f.id)}/default/dark/2.0`;
         img.alt = f.text;

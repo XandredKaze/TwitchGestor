@@ -10,7 +10,7 @@
 
   const SOURCE_LABELS = {
     twitch: 'Twitch', 'twitch-charity': 'Twitch Beneficenza', streamelements: 'StreamElements',
-    kofi: 'Ko-fi', webhook: 'Webhook', test: 'Test',
+    kofi: 'Ko-fi', webhook: 'Webhook', test: 'Test', youtube: 'YouTube',
   };
 
   function describe(n) {
@@ -31,7 +31,7 @@
   // ---------- Rendering ----------
 
   function pill(label, status) {
-    const cls = /^(connesso|attivo|simulato)$/.test(status) ? 'ok' : /disattivato/.test(status) ? '' : /connessione/.test(status) ? 'warn' : 'err';
+    const cls = /^(connesso|attivo|simulato)$/.test(status) ? 'ok' : /disattivato|non in live|spento/.test(status) ? '' : /connessione/.test(status) ? 'warn' : 'err';
     return el('span', { className: `pill ${cls}`, title: status }, `${label}: ${status}`);
   }
 
@@ -97,6 +97,7 @@
     $('statuses').replaceChildren(
       pill('Twitch', twitch.user ? twitch.status : 'non collegato'),
       pill('StreamElements', sources.streamelements),
+      sources.youtube && sources.youtube !== 'disattivato' ? pill('YouTube', sources.youtube) : null,
       pill('Ko-fi', sources.kofi),
       pill('Webhook', sources.webhook),
       pill('Overlay aperti', overlays > 0 ? 'attivo' : 'nessuno'),

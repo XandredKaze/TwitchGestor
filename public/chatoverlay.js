@@ -62,6 +62,7 @@
       el('button', { type: 'button', className: 'mod-x', title: `Mostra di nuovo ${u}`, onclick: () => change((s) => { s.hiddenUsers = s.hiddenUsers.filter((x) => x !== u); }, { rerender: true }) }, '✕'))));
 
     $('chat-settings').replaceChildren(
+      youtubeCard(),
       card('Stile',
         el('div', { className: 'chat-styles' }, ...STYLES.map(([id, name, desc]) => el('button', {
           type: 'button', className: `chat-style ${settings.style === id ? 'active' : ''}`, 'aria-pressed': String(settings.style === id),
@@ -106,7 +107,24 @@
     );
   }
 
+  // chat di YouTube insieme a quella di Twitch (solo lettura, senza account)
+  let yt = null;
+  function youtubeCard() {
+    const input = el('input', { type: 'text', placeholder: '@iltuocanale oppure il link della live', value: yt?.channel ?? '', maxlength: '200' });
+    const st = state?.sources?.youtube ?? 'disattivato';
+    const label = { connesso: '✅ Collegata: i messaggi arrivano nella chat di OBS', 'non in live': '⏸ Non sei in live su YouTube: ricontrollo ogni 2 minuti', errore: `⚠️ ${yt?.error || 'YouTube non risponde'}: riprovo tra 2 minuti`, disattivato: 'Spenta' }[st] ?? st;
+    const save = async (channel) => { const r = await window.TG.api('/api/youtube', { method: 'PUT', body: { channel } }); if (r) { yt = r; render(); } };
+    return card('Chat di YouTube',
+      el('p', { className: 'muted small' }, 'Se fai la live anche su YouTube: i suoi messaggi compaiono qui insieme a quelli di Twitch (con ▶ rosso), le Super Chat e i nuovi membri diventano alert. Senza account: basta il nome del canale.'),
+      el('form', { className: 'chat-add-user', onsubmit: (e) => { e.preventDefault(); save(input.value); } },
+        input, el('button', { type: 'submit', className: 'small-btn primary' }, 'Salva'),
+        yt?.channel ? el('button', { type: 'button', className: 'small-btn', onclick: () => save('') }, 'Spegni') : null),
+      el('p', { className: 'small' }, label),
+      el('p', { className: 'muted small' }, 'Su YouTube per ora solo lettura: comandi e parole bannate valgono per la chat di Twitch.'));
+  }
+
   async function load() {
+    yt = await window.TG.api('/api/youtube', { method: 'GET', quiet: true });
     const data = await window.TG.api('/api/config', { method: 'GET' });
     if (!data) return;
     settings = { ...data.defaults.chatOverlay, ...data.config.chatOverlay };
@@ -116,7 +134,12 @@
   }
 
   $('chat-preview').addEventListener('load', () => { if (settings) preview(); });
-  window.addEventListener('tg:state', (e) => { const first = !state; state = e.detail; if (loaded && first) render(); });
+  window.addEventListener('tg:state', (e) => {
+    const first = !state;
+    const ytBefore = state?.sources?.youtube;
+    state = e.detail;
+    if (loaded && (first || ytBefore !== state.sources?.youtube)) render();
+  });
   window.addEventListener('chat:open', () => { if (!loaded) load(); else preview(); });
   if (!$('tab-chat').hidden) load();
 })();
