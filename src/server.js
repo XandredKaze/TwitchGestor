@@ -628,6 +628,8 @@ export function createServer(app) {
           else if (route !== 'GET /api/remote') return send(res, 404, { error: 'Non trovato' });
           return send(res, 200, { ...(await app.remote.status()), httpPort: app.remote.httpPort });
         }
+        if (route === 'GET /api/chat/recent') return send(res, 200, { messages: app.chatFeed?.messages ?? [], youtube: Boolean(app.youtube?.api?.connected) });
+        if (route === 'POST /api/chat/send') { const b = await readBody(req); return send(res, 200, await app.sendUnified(b.text, b.to)); }
         if (route === 'GET /api/youtube') return send(res, 200, app.youtube?.get() ?? {});
         if (route === 'PUT /api/youtube') return send(res, 200, app.youtube.set((await readBody(req)).channel));
         // livello 2: account Google per rispondere e moderare su YouTube

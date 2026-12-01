@@ -394,6 +394,80 @@
   }
 
 
+  // ---------- "Chat unita": Twitch e YouTube insieme (gli stessi messaggi della chat di OBS) ----------
+  const chatMode = () => (store.get('chat-mode') === 'unified' ? 'unified' : 'twitch');
+  let unified = null; // { list, messages, youtube }
+  function renderChatMode() {
+    for (const b of $('chat-mode').querySelectorAll('button')) {
+      const on = b.dataset.mode === chatMode();
+      b.classList.toggle('primary', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    $('chat-popout').hidden = chatMode() === 'unified';
+  }
+  for (const b of $('chat-mode').querySelectorAll('button')) {
+    b.onclick = () => { store.set('chat-mode', b.dataset.mode); renderChatMode(); renderEmbed('chat'); updateChatGrip(); };
+  }
+  renderChatMode();
+
+  function unifiedLine(m) {
+    if (m.kind === 'shoutout') return el('div', { className: 'uc-msg uc-note' }, `📣 Shoutout a ${m.name}${m.game ? ` · ${m.game}` : ''}`);
+    const yt = m.platform === 'youtube';
+    const text = el('span', { className: 'uc-text' });
+    for (const f of m.fragments ?? [{ type: 'text', text: m.text }]) {
+      if (f.type === 'emote' && (f.url || f.id)) {
+        text.append(el('img', { className: 'uc-emote', alt: f.text, src: f.url || `https://static-cdn.jtvnw.net/emoticons/v2/${encodeURIComponent(f.id)}/default/dark/1.0` }));
+      } else text.append(document.createTextNode(f.text ?? ''));
+    }
+    const name = el('b', { className: 'uc-name' }, m.name);
+    if (m.color) name.style.color = m.color;
+    return el('div', { className: `uc-msg${m.highlighted ? ' uc-hl' : ''}`, 'data-id': m.id, 'data-user': m.userId },
+      el('span', { className: `uc-pf ${yt ? 'yt' : 'tw'}`, title: yt ? 'YouTube' : 'Twitch' }, yt ? '▶' : 'T'), name, el('span', { className: 'muted' }, ': '), text);
+  }
+  async function renderUnifiedChat(body) {
+    const list = el('div', { className: 'uc-list', role: 'log', 'aria-live': 'polite' }, el('p', { className: 'muted small' }, 'Carico…'));
+    const input = el('input', { type: 'text', placeholder: 'Scrivi in chat…', maxlength: '500', 'aria-label': 'Messaggio' });
+    const to = el('select', { 'aria-label': 'Dove scrivere' }, el('option', { value: 'twitch' }, 'Twitch'), el('option', { value: 'youtube' }, 'YouTube'), el('option', { value: 'both' }, 'Entrambe'));
+    to.value = store.get('chat-send-to') || 'twitch';
+    to.onchange = () => store.set('chat-send-to', to.value);
+    const form = el('form', { className: 'uc-send', onsubmit: async (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      input.disabled = true;
+      const r = await window.TG.api('/api/chat/send', { body: { text, to: to.value } });
+      input.disabled = false;
+      if (!r) return;
+      const bad = Object.entries(r).filter(([, v]) => v !== 'ok');
+      if (bad.length) alert(bad.map(([k, v]) => `${k === 'youtube' ? 'YouTube' : 'Twitch'}: ${v}`).join('\n'));
+      if (bad.length < Object.keys(r).length) input.value = '';
+      input.focus();
+    } }, input, to, el('button', { type: 'submit', className: 'small-btn primary' }, 'Invia'));
+    body.replaceChildren(el('div', { className: 'chat-frame uc-frame' }, list, form),
+      el('p', { className: 'muted small' }, 'Twitch (T viola) e YouTube (▶ rosso) insieme. Per YouTube scrivi solo con l\'account collegato nella scheda Chat.'));
+    unified = { list, messages: [] };
+    const r = await window.TG.api('/api/chat/recent', { method: 'GET', quiet: true });
+    if (unified?.list !== list) return;
+    if (r?.youtube === false) to.querySelector('option[value="youtube"]').disabled = to.querySelector('option[value="both"]').disabled = true;
+    if (!r?.youtube && to.value !== 'twitch') to.value = 'twitch';
+    list.replaceChildren(...(r?.messages ?? []).map(unifiedLine));
+    if (!list.children.length) list.append(el('p', { className: 'muted small uc-empty' }, 'Ancora nessun messaggio: compaiono qui appena arrivano (da Twitch e da YouTube).'));
+    list.scrollTop = list.scrollHeight;
+  }
+  function unifiedEvent(ev) {
+    const list = unified?.list;
+    if (!list?.isConnected) return;
+    const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+    if (ev.type === 'message') {
+      list.querySelector('.uc-empty')?.remove();
+      list.append(unifiedLine(ev.message));
+      while (list.children.length > 300) list.firstChild.remove();
+      if (atBottom) list.scrollTop = list.scrollHeight;
+    } else if (ev.type === 'remove') list.querySelector(`[data-id="${CSS.escape(ev.id)}"]`)?.remove();
+    else if (ev.type === 'remove-user') for (const n of list.querySelectorAll(`[data-user="${CSS.escape(ev.userId)}"]`)) n.remove();
+    else if (ev.type === 'clear') list.replaceChildren();
+  }
+
   function updateChatGrip() {
     $('chat-resize').hidden = !chatBox();
     fitChat();
@@ -404,7 +478,8 @@
     const hidden = store.get(`hide-${kind}`) === '1';
     const body = $(`${kind}-body`);
     $(`btn-${kind}-toggle`).textContent = hidden ? 'Mostra' : 'Nascondi';
-    const key = hidden ? 'hidden' : login;
+    const unified = kind === 'chat' && chatMode() === 'unified';
+    const key = hidden ? 'hidden' : unified ? 'unified' : login;
     if (embeddedChannel[kind] === key) return;
     embeddedChannel[kind] = key;
 
@@ -412,6 +487,7 @@
       body.replaceChildren(el('div', { className: 'embed-off' }, kind === 'stream' ? 'Anteprima nascosta.' : 'Chat nascosta.'));
       return;
     }
+    if (unified) { renderUnifiedChat(body); return; }
     if (!login) {
       body.replaceChildren(el('div', { className: 'embed-off' },
         'Collega il tuo account Twitch, oppure scrivi il nome del canale:', channelForm()));
@@ -803,6 +879,7 @@
         renderAll();
         if (first) renderTestButtons();
       }
+      if (msg.type === 'chatfeed') unifiedEvent(msg.event);
       if (msg.type === 'moderation') window.dispatchEvent(new CustomEvent('tg:moderation', { detail: msg.history }));
       if (msg.type === 'shoutouts') window.dispatchEvent(new CustomEvent('tg:shoutouts', { detail: msg }));
       if (msg.type === 'stats') window.dispatchEvent(new Event('tg:stats'));

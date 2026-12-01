@@ -234,7 +234,8 @@ const quickActions = createQuickActions({
 });
 
 // --- Chat per OBS (pagina /chat): messaggi della chat, senza bot, comandi e messaggi moderati ---
-const chatFeed = new ChatFeed({ send: (m) => web?.toChat(m) });
+// la chat di OBS; gli stessi messaggi vanno anche alla dashboard ("Chat unita" nella scheda Live)
+const chatFeed = new ChatFeed({ send: (m) => { web?.toChat(m); web?.toDashboards({ type: 'chatfeed', event: m }); } });
 chatFeed.badges = {};
 async function loadBadges() {
   if (!auth.user) return;
@@ -1084,6 +1085,27 @@ app.remote = {
 };
 app.httpsCertificate = () => caFile;
 // chat di YouTube: il canale (o il link della live) da seguire; vuoto = spenta
+// "Chat unita": scrivere su Twitch (con il tuo account), su YouTube (account collegato) o su entrambe
+app.sendUnified = async (text, to) => {
+  const t = String(text ?? '').trim().slice(0, 500);
+  if (!t) throw Object.assign(new Error('Scrivi qualcosa'), { status: 400 });
+  const out = {};
+  if (to === 'twitch' || to === 'both') {
+    try {
+      if (!auth.user) throw new Error('account Twitch non collegato');
+      await helix.sendChatMessage(t, auth.user.id);
+      out.twitch = 'ok';
+    } catch (err) { out.twitch = err.message; }
+  }
+  if (to === 'youtube' || to === 'both') {
+    try {
+      if (!ytApi.connected) throw new Error('account YouTube non collegato (scheda Chat)');
+      await ytApi.send(t);
+      out.youtube = 'ok';
+    } catch (err) { out.youtube = err.message; }
+  }
+  return out;
+};
 app.youtube = {
   api: ytApi,
   get: () => ({ channel: ytSettings.channel, ...youtube.state(), api: ytApi.state() }),

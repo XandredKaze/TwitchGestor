@@ -1551,3 +1551,17 @@ html:root[data-ui="brutal"] {
 @media (max-width: 700px) { .yt-client { grid-template-columns: minmax(0, 1fr); } }
 .yt-device { display: grid; gap: 6px; }
 .yt-device .device-code { justify-self: start; }
+
+/* Chat unita (scheda Live) */
+.chat-mode { display: inline-flex; gap: 4px; }
+.uc-frame { display: flex; flex-direction: column; background: var(--inset); }
+.uc-list { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; display: grid; align-content: start; gap: 6px; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.uc-msg { padding: 2px 0; }
+.uc-hl { padding: 6px 8px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.uc-note { color: var(--muted); font-size: 13px; }
+.uc-pf { display: inline-grid; place-items: center; width: 18px; height: 14px; margin-right: 6px; border-radius: 4px; font-size: 9px; font-weight: 800; color: #fff; vertical-align: 1px; }
+.uc-pf.tw { background: #9146ff; }
+.uc-pf.yt { background: #ff0033; }
+.uc-emote { height: 1.5em; vertical-align: middle; }
+.uc-send { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; padding: 8px; border-top: 1px solid var(--border); }
+[data-ui="brutal"] .uc-hl, [data-ui="brutal"] .uc-pf { border-radius: 0; }
