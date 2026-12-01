@@ -120,7 +120,61 @@
         input, el('button', { type: 'submit', className: 'small-btn primary' }, 'Salva'),
         yt?.channel ? el('button', { type: 'button', className: 'small-btn', onclick: () => save('') }, 'Spegni') : null),
       el('p', { className: 'small' }, label),
-      el('p', { className: 'muted small' }, 'Su YouTube per ora solo lettura: comandi e parole bannate valgono per la chat di Twitch.'));
+      ytApiBox(st));
+  }
+
+  // livello 2: rispondere ai comandi e moderare anche su YouTube (account Google collegato con un codice)
+  let ytDevice = null;
+  let ytTimer = 0;
+  function ytApiBox(st) {
+    const api = yt?.api ?? {};
+    if (api.connected) {
+      return el('div', { className: 'yt-api' },
+        el('p', { className: 'small' }, el('b', {}, `✅ Account YouTube collegato${api.account ? `: ${api.account}` : ''}. `), 'Comandi e parole bannate valgono anche su YouTube (le risposte le scrive questo account).'),
+        el('div', { className: 'row' },
+          el('button', { type: 'button', className: 'small-btn', disabled: st !== 'connesso', title: st !== 'connesso' ? 'Solo durante una live su YouTube' : '',
+            onclick: async () => { if (await window.TG.api('/api/youtube/test', { body: {} })) alert('Messaggio di prova scritto nella chat di YouTube.'); } }, '✉ Scrivi un messaggio di prova'),
+          el('button', { type: 'button', className: 'small-btn', onclick: async () => { if (!confirm('Scollegare l\'account YouTube? La chat resta in sola lettura.')) return; const r = await window.TG.api('/api/youtube/logout', { body: {} }); if (r) { yt = r; render(); } } }, 'Scollega')),
+        el('p', { className: 'muted small' }, 'YouTube concede ogni giorno un numero limitato di azioni gratuite (qualche centinaio tra risposte, cancellazioni e ban): per una live normale bastano.'));
+    }
+    const idIn = el('input', { type: 'text', placeholder: 'ID client (…apps.googleusercontent.com)', value: api.clientId ?? '' });
+    const secretIn = el('input', { type: 'password', placeholder: api.configured ? 'Segreto client (già salvato)' : 'Segreto client', autocomplete: 'off' });
+    const device = ytDevice?.state === 'pending'
+      ? el('div', { className: 'yt-device' },
+        el('p', {}, '1. Apri ', el('a', { href: ytDevice.uri, target: '_blank', rel: 'noopener' }, el('b', {}, 'google.com/device')), ' (anche dal telefono) con l\'account del canale YouTube.'),
+        el('p', {}, '2. Scrivi questo codice:'), el('div', { className: 'device-code' }, ytDevice.code),
+        el('p', {}, '3. Scegli il canale e premi ', el('b', {}, 'Consenti'), '. Se Google avvisa che l\'app non è verificata: ', el('b', {}, 'Avanzate → Vai a … (non sicura)'), ' (l\'app è la tua).'),
+        el('p', { className: 'muted small' }, '⏳ Aspetto…'))
+      : ytDevice && ytDevice.state !== 'done' ? el('p', { className: 'small mu-warn' }, `Non è andato: ${ytDevice.error || ytDevice.state}. Riprova.`) : null;
+    return el('details', { className: 'yt-api', open: Boolean(ytDevice) || undefined },
+      el('summary', {}, el('b', {}, 'Rispondere e moderare anche su YouTube'), el('span', { className: 'muted small' }, ' (facoltativo: serve il tuo account Google)')),
+      el('p', { className: 'small' }, 'Per far rispondere ai comandi e applicare le parole bannate anche su YouTube serve un "progetto" Google tuo, gratis. Si fa una volta sola (10 minuti):'),
+      el('ol', { className: 'small yt-steps' },
+        el('li', {}, 'Apri ', el('a', { href: 'https://console.cloud.google.com/projectcreate', target: '_blank', rel: 'noopener' }, 'console.cloud.google.com'), ' con il tuo account Google e crea un progetto (nome: TwitchGestor).'),
+        el('li', {}, 'Menu ☰ → ', el('b', {}, 'API e servizi → Libreria'), ': cerca ', el('b', {}, 'YouTube Data API v3'), ' e premi ', el('b', {}, 'Abilita'), '.'),
+        el('li', {}, el('b', {}, 'API e servizi → Schermata consenso OAuth'), ' (o "Google Auth Platform"): tipo ', el('b', {}, 'Esterno'), ', nome TwitchGestor, la tua email. Poi in ', el('b', {}, 'Pubblico'), ' premi ', el('b', {}, 'Pubblica app'), ' (così l\'accesso non scade dopo 7 giorni; non serve la verifica di Google per usarla tu).'),
+        el('li', {}, el('b', {}, 'Credenziali → Crea credenziali → ID client OAuth'), ', tipo ', el('b', {}, 'TV e dispositivi con input limitato'), '. Copia qui sotto ', el('b', {}, 'ID client'), ' e ', el('b', {}, 'Segreto client'), '.')),
+      el('form', { className: 'yt-client', onsubmit: async (e) => {
+        e.preventDefault();
+        const r = await window.TG.api('/api/youtube/client', { method: 'PUT', body: { clientId: idIn.value, clientSecret: secretIn.value } });
+        if (r) { yt = r; render(); }
+      } }, idIn, secretIn, el('button', { type: 'submit', className: 'small-btn' }, 'Salva')),
+      api.configured ? el('button', { type: 'button', className: 'small-btn primary', onclick: ytLogin }, '🔑 Collega l\'account YouTube') : null,
+      device);
+  }
+  async function ytLogin() {
+    clearTimeout(ytTimer);
+    ytDevice = await window.TG.api('/api/youtube/device', { body: {} });
+    render();
+    const poll = async () => {
+      const d = await window.TG.api('/api/youtube/device', { method: 'GET', quiet: true });
+      if (d) ytDevice = d;
+      if (d?.state === 'pending') { ytTimer = setTimeout(poll, 3000); return; }
+      yt = await window.TG.api('/api/youtube', { method: 'GET', quiet: true });
+      if (d?.state === 'done') ytDevice = null;
+      render();
+    };
+    if (ytDevice?.state === 'pending') ytTimer = setTimeout(poll, 3000);
   }
 
   async function load() {

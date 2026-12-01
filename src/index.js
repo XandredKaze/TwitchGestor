@@ -8,6 +8,7 @@ import { HelixClient } from './twitch/helix.js';
 import { EventSubClient } from './twitch/eventsub.js';
 import { StreamElementsSource } from './sources/streamelements.js';
 import { YouTubeChat } from './youtube.js';
+import { YouTubeApi } from './youtubeApi.js';
 import { createServer } from './server.js';
 import { API_LEVEL, APP_VERSION, BUILD_ID, codeChangedSinceStart } from './version.js';
 import { isManaged } from './updates.js';
@@ -642,6 +643,33 @@ const YT_FILE = path.join(DATA_DIR, 'youtube.json');
 let ytSettings = { channel: '' };
 try { ytSettings = { ...ytSettings, ...JSON.parse(fs.readFileSync(YT_FILE, 'utf8')) }; } catch { /* mai impostato */ }
 const youtube = new YouTubeChat();
+// livello 2: rispondere e moderare anche su YouTube (account Google collegato dalla scheda Chat)
+const ytApi = new YouTubeApi({
+  store: {
+    load: () => { try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'youtube-api.json'), 'utf8')); } catch { return null; } },
+    save: (d) => { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(path.join(DATA_DIR, 'youtube-api.json'), JSON.stringify(d, null, 2), { mode: 0o600 }); },
+  },
+  onChange: () => app.broadcastState(),
+});
+youtube.on('status', () => { ytApi.videoId = youtube.videoId; });
+const ytSend = (text) => (ytApi.connected ? ytApi.send(text) : Promise.resolve());
+const ytCommands = new ChatCommands({ ...commandDeps, getConfig: () => config.get().commands, send: ytSend });
+const ytModerator = new ChatModerator({
+  getConfig: () => config.get().moderation,
+  log,
+  warn: (text) => ytSend(text),
+  act: {
+    delete: (id, msg) => ytApi.remove({ channelId: msg.user.id, text: msg.text }),
+    timeout: (userId, seconds) => ytApi.timeout(userId, seconds),
+    ban: (userId) => ytApi.ban(userId),
+    unban: (userId) => ytApi.unban(userId),
+  },
+  onAction: (r) => {
+    log.info(`Moderazione YouTube: ${r.user} → ${r.label} (parola "${r.word}")${r.error ? ` NON riuscita: ${r.error}` : ''}`);
+    web.toDashboards({ type: 'moderation', history: moderator.history });
+  },
+});
+ytModerator.history = moderator.history; // un solo registro per la dashboard (ogni voce dice da dove viene)
 const streamelements = env.STREAMELEMENTS_JWT ? new StreamElementsSource({ jwt: env.STREAMELEMENTS_JWT }) : null;
 
 /** Musicante (stesso Raspberry, porta 3200) sta scaricando? Se non risponde, non blocca niente. */
@@ -670,6 +698,7 @@ const app = {
   quickActions,
   sendChat: (text) => sendChat(text), // per Silver: "scrivi in chat …"
   moderator,
+  get ytModerator() { return ytModerator; },
   testModeration,
   autoShoutout,
   titleLog,
@@ -930,7 +959,17 @@ auth.on('unauthorized', () => {
 // chat di YouTube (solo lettura): i messaggi nella chat di OBS con quelli di Twitch, Super Chat e membri come alert
 youtube.on('message', (m) => {
   liveStats.chat(m.login, m.name);
-  if (shouldShow(m, config.get().chatOverlay, { commandPrefix: config.get().commands?.prefix })) chatFeed.push(m);
+  const show = () => { if (shouldShow(m, config.get().chatOverlay, { commandPrefix: config.get().commands?.prefix })) chatFeed.push(m); };
+  if (!ytApi.connected) { show(); return; } // solo lettura
+  // con l'account collegato: parole bannate e comandi anche su YouTube (come su Twitch)
+  const msg = { id: m.id, text: m.text, platform: 'youtube', user: { id: m.userId.replace(/^yt:/, ''), login: m.login, name: m.name }, badges: m.badges.map((b) => ({ set_id: b.set })) };
+  ytModerator.handle(msg)
+    .then((moderated) => {
+      if (moderated) return null;
+      show();
+      return ytCommands.handle(msg);
+    })
+    .catch((err) => log.warn(`Messaggio di YouTube non gestito: ${err.message}`));
 });
 youtube.on('notification', (n) => manager.ingest(n));
 youtube.on('status', () => app.broadcastState());
@@ -1046,7 +1085,8 @@ app.remote = {
 app.httpsCertificate = () => caFile;
 // chat di YouTube: il canale (o il link della live) da seguire; vuoto = spenta
 app.youtube = {
-  get: () => ({ channel: ytSettings.channel, ...youtube.state() }),
+  api: ytApi,
+  get: () => ({ channel: ytSettings.channel, ...youtube.state(), api: ytApi.state() }),
   set(channel) {
     ytSettings = { channel: String(channel ?? '').trim().slice(0, 200) };
     fs.mkdirSync(DATA_DIR, { recursive: true });

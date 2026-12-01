@@ -1541,3 +1541,13 @@ html:root[data-ui="brutal"] {
 .device-code { justify-self: center; padding: 10px 18px; border-radius: 10px; border: 2px dashed var(--accent); font: 700 30px/1.1 ui-monospace, monospace; letter-spacing: .18em; user-select: all; }
 [data-ui="brutal"] .device-dialog, [data-ui="brutal"] .device-code { border-radius: 0; }
 [data-ui="brutal"] .device-code { border-color: var(--lilac); }
+
+/* YouTube: rispondere e moderare */
+.yt-api { display: grid; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.yt-api summary { cursor: pointer; }
+.yt-api p { margin: 0; }
+.yt-steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.yt-client { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; }
+@media (max-width: 700px) { .yt-client { grid-template-columns: minmax(0, 1fr); } }
+.yt-device { display: grid; gap: 6px; }
+.yt-device .device-code { justify-self: start; }

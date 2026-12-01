@@ -126,13 +126,13 @@ export class ChatModerator {
 
     const reason = `Parola non permessa (${entry.text})`;
     const record = {
-      at: this.now(), userId: msg.user?.id, user: msg.user?.name || msg.user?.login, word: entry.text,
+      at: this.now(), platform: msg.platform ?? 'twitch', userId: msg.user?.id, user: msg.user?.name || msg.user?.login, word: entry.text,
       action: result.action, label: result.label, text: String(msg.text ?? '').slice(0, 200), error: null, undone: false,
     };
     try {
       if (result.action === 'ban') await this.act.ban?.(msg.user.id, reason);
       else if (result.action === 'timeout') await this.act.timeout?.(msg.user.id, entry.duration ?? 600, reason);
-      else await this.act.delete?.(msg.id);
+      else await this.act.delete?.(msg.id, msg);
     } catch (err) {
       record.error = err.message;
       this.log.warn?.(`Moderazione non riuscita (${record.user}): ${err.message}`);

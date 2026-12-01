@@ -630,6 +630,15 @@ export function createServer(app) {
         }
         if (route === 'GET /api/youtube') return send(res, 200, app.youtube?.get() ?? {});
         if (route === 'PUT /api/youtube') return send(res, 200, app.youtube.set((await readBody(req)).channel));
+        // livello 2: account Google per rispondere e moderare su YouTube
+        if (route === 'PUT /api/youtube/client') { const b = await readBody(req); app.youtube.api.setClient(b.clientId, b.clientSecret); return send(res, 200, app.youtube.get()); }
+        if (route === 'POST /api/youtube/device') return send(res, 200, await app.youtube.api.startDevice());
+        if (route === 'GET /api/youtube/device') return send(res, 200, app.youtube.api.deviceStatus());
+        if (route === 'POST /api/youtube/logout') { app.youtube.api.logout(); return send(res, 200, app.youtube.get()); }
+        if (route === 'POST /api/youtube/test') {
+          try { await app.youtube.api.send('✅ TwitchGestor è collegato alla chat di YouTube'); } catch (err) { return send(res, 400, { error: err.message }); }
+          return send(res, 200, { ok: true });
+        }
         if (route === 'GET /api/titles') return send(res, 200, { lives: app.titleLog?.lives ?? [], titles: app.titleLog?.titles() ?? [] });
         if (route === 'GET /api/obs') return send(res, 200, app.obs?.state() ?? null);
         if (route === 'PUT /api/obs/settings') {
@@ -685,7 +694,9 @@ export function createServer(app) {
         if (route === 'POST /api/moderation/undo') {
           const body = await readBody(req);
           try {
-            await app.moderator.undo(Number(body.index));
+            const i = Number(body.index);
+            const who = app.moderator.history[i]?.platform === 'youtube' ? app.ytModerator : app.moderator; // stesso registro
+            await who.undo(i);
           } catch (err) {
             throw Object.assign(new Error(err.message), { status: err.status ?? 400 });
           }
