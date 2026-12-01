@@ -205,7 +205,7 @@ func (a *app) addReminder(at time.Time, text string) {
 
 func (a *app) onAction(choice string) {
 	now := time.Now()
-	if a.launchChoice(choice) || a.fileAction(choice) || a.guardAction(choice) || a.webAction(choice) || a.updateAction(choice) {
+	if a.launchChoice(choice) || a.fileAction(choice) || a.guardAction(choice) || a.webAction(choice) || a.updateAction(choice) || a.obsPluginAction(choice) {
 		return
 	}
 	switch choice {
@@ -353,6 +353,8 @@ func (a *app) handleInput(text string) {
 		a.setAway(true)
 	case "back":
 		a.setAway(false)
+	case "obsplugin":
+		a.obsPluginCmd()
 	case "update":
 		a.updateCmd(c.Text)
 	case "version":
