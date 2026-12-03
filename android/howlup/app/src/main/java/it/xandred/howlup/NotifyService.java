@@ -32,7 +32,7 @@ import java.util.Set;
 public class NotifyService extends Service {
     static final String ACK = "it.xandred.howlup.ACK";
     private static final String CH_ALERT = "avvisi-vibra";
-    private static final String CH_LINK = "collegamento";
+    private static final String CH_LINK = "collegamento-muto";
     private static final int ONGOING_ID = 1;
 
     private volatile boolean running;
@@ -56,8 +56,10 @@ public class NotifyService extends Service {
         alert.enableVibration(true);
         alert.setVibrationPattern(new long[] { 0, 400, 200, 400 });
         nm.createNotificationChannel(alert);
+        nm.deleteNotificationChannel("collegamento"); // la prima versione: metteva il numerino sull'icona
         NotificationChannel link = new NotificationChannel(CH_LINK, "Collegamento al server", NotificationManager.IMPORTANCE_MIN);
         link.setDescription("Notifica fissa che tiene Howl-UP collegato: puoi nasconderla");
+        link.setShowBadge(false); // il numerino sull'icona solo per gli avvisi veri
         nm.createNotificationChannel(link);
         Notification ongoing = new Notification.Builder(this, CH_LINK)
             .setSmallIcon(R.mipmap.ic_launcher)
