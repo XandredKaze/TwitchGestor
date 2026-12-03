@@ -1,6 +1,6 @@
-# Musicante Player per Android: GitHub costruisce l'APK (gratis) quando cambia l'app o la versione,
-# e lo mette in apps/MusicantePlayer.apk: il Raspberry lo prende con l'aggiornamento e lo offre da scaricare.
-name: Musicante Player Android
+# App Android (Musicante Player e Howl-UP): GitHub costruisce gli APK (gratis) quando cambia un'app o la versione,
+# e li mette in apps/MusicantePlayer.apk e apps/HowlUP.apk: il server li prende con l'aggiornamento.
+name: App Android
 on:
   push:
     branches: [main]
@@ -28,18 +28,24 @@ jobs:
           KEYSTORE_B64: ${{ secrets.MUSICANTE_KEYSTORE }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/musicante.jks"; echo "MUSICANTE_KEYSTORE_FILE=$RUNNER_TEMP/musicante.jks" >> "$GITHUB_ENV"; fi
-      - name: Costruisci l'APK
+      - name: Costruisci l'APK di Musicante Player
         working-directory: android/player
         env:
           MUSICANTE_KEYSTORE_PASSWORD: ${{ secrets.MUSICANTE_KEYSTORE_PASSWORD }}
         run: gradle --no-daemon assembleRelease
-      - name: Metti l'APK nel repository
+      - name: Costruisci l'APK di Howl-UP
+        working-directory: android/howlup
+        env:
+          MUSICANTE_KEYSTORE_PASSWORD: ${{ secrets.MUSICANTE_KEYSTORE_PASSWORD }}
+        run: gradle --no-daemon assembleRelease
+      - name: Metti gli APK nel repository
         run: |
           mkdir -p apps
           cp android/player/app/build/outputs/apk/release/app-release.apk apps/MusicantePlayer.apk
+          cp android/howlup/app/build/outputs/apk/release/app-release.apk apps/HowlUP.apk
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add apps/MusicantePlayer.apk
-          if git diff --cached --quiet; then echo "APK uguale"; exit 0; fi
-          git commit -m "Musicante Player Android: APK costruito da GitHub"
+          git add apps/MusicantePlayer.apk apps/HowlUP.apk
+          if git diff --cached --quiet; then echo "APK uguali"; exit 0; fi
+          git commit -m "App Android: APK costruiti da GitHub"
           for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && break; sleep 5; done

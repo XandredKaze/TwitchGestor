@@ -7,6 +7,9 @@ Gira sullo stesso Raspberry di TwitchGestor, si aggiorna insieme a lui e usa la 
 - **Come app (telefono e PC):** i browser la installano solo da un indirizzo https. Howl-UP lo chiede a Tailscale
   (`tailscale serve`, gratis, certificato vero): `https://<raspberry>.<rete>.ts.net:8443`, dai dispositivi con
   Tailscale attivo. La prima volta Tailscale chiede di attivare i certificati https della rete (link in Altro).
+- **App Android:** `apps/HowlUP.apk` (la costruisce GitHub, sorgente in `android/howlup`). Apre Howl-UP da
+  `https://howlup.cullary-xandred.duckdns.org:16443` (indirizzo cambiabile: tasto indietro → "Cambia indirizzo").
+  In più rispetto al browser: le immagini degli annunci finiscono in Galleria → Howl-UP, e i link esterni si aprono fuori.
 - **Oggi:** prossimo impegno, impegni di oggi e domani, cose da fare in scadenza, prossimi giorni.
 - **Calendario:** mese con i pallini colorati per tipo; tocca un giorno per vedere e aggiungere.
 - **Da fare:** in ritardo, oggi, prossimi giorni, senza scadenza; le cose fatte si tolgono da sole dopo 30 giorni.
