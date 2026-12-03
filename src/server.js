@@ -19,6 +19,7 @@ import { createOverlayFolder } from './overlayFolder.js';
 import { createMusicFolder } from './musicFolder.js';
 import * as silverAssets from './silverAssets.js';
 import { createSilverLink } from './silverLink.js';
+import { createTelecomando } from './telecomando.js';
 
 const log = createLogger('server');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
@@ -235,8 +236,11 @@ export function createServer(app) {
     || safeEqual(req.headers['x-dashboard-token'] ?? url.searchParams.get('token'), env.DASHBOARD_TOKEN);
 
   const silver = createSilverLink(app);
+  const telecomando = createTelecomando({ file: path.join(DATA_DIR, 'telecomando.json'), isPhone: (req, url) => sameOrigin(req) && isAuthorized(req, url), log });
   const routes = {
     'GET /api/state': () => app.getState(),
+    // telecomando del PC: c'è il PC collegato? (e la sua chiave, per collegarne uno)
+    'GET /api/telecomando': () => ({ ...telecomando.status(), pcKey: telecomando.key() }),
     'POST /api/queue/pause': () => app.manager.pause(),
     'POST /api/queue/resume': () => app.manager.resume(),
     'POST /api/queue/skip': () => app.manager.skip(),
@@ -281,7 +285,9 @@ export function createServer(app) {
     const url = new URL(req.url, 'http://localhost');
     const route = `${req.method} ${url.pathname}`;
     try {
-      if (route === 'GET /') return send(res, 302, '', { Location: '/dashboard' });
+      // pagina iniziale: tutti i servizi (dashboard, Howl-UP, Musicante, telecomando, app da scaricare)
+      if (route === 'GET /' || route === 'GET /servizi') return serveStatic(res, '/servizi.html');
+      if (route === 'GET /telecomando') return serveStatic(res, '/telecomando.html');
       if (route === 'GET /overlay') return serveStatic(res, '/overlay.html');
       // il lupo caricato in Howl-UP (Annunci): lo usa anche l'immagine della settimana nello stile del canale
       if (route === 'GET /howlup-mascot.png') return serveStatic(res, '/mascot.png', path.join(DATA_DIR, 'howlup'));
@@ -311,10 +317,10 @@ export function createServer(app) {
       if (route === 'GET /player/ping') return send(res, 200, 'musicante-player', { 'Access-Control-Allow-Origin': '*' });
       // programmi per Windows da scaricare (Musicante Player e Silver)
       // Musicante Player per Android (costruito da GitHub, vedi .github/workflows/android.yml)
-      if (route === 'GET /scarica/MusicantePlayer.apk') {
-        const apk = path.join(ROOT_DIR, 'apps', 'MusicantePlayer.apk');
+      if (route === 'GET /scarica/MusicantePlayer.apk' || route === 'GET /scarica/HowlUP.apk') {
+        const apk = path.join(ROOT_DIR, 'apps', path.basename(url.pathname));
         if (!fs.existsSync(apk)) return send(res, 404, 'L\'app per Android non è ancora pronta: riprova tra qualche minuto, dopo il prossimo aggiornamento');
-        res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': fs.statSync(apk).size, 'Content-Disposition': 'attachment; filename="MusicantePlayer.apk"' });
+        res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': fs.statSync(apk).size, 'Content-Disposition': `attachment; filename="${path.basename(url.pathname)}"` });
         return fs.createReadStream(apk).pipe(res);
       }
       if (route === 'GET /scarica/MusicantePlayer.exe' || route === 'GET /scarica/Silver.exe') {
@@ -811,6 +817,7 @@ export function createServer(app) {
 
   server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/telecomando/ws') return telecomando.upgrade(req, socket, head, url);
     const role = url.searchParams.get('role');
     if (url.pathname !== '/ws' || !(role in clients) || !sameOrigin(req) || (role === 'dashboard' && !isAuthorized(req, url))) {
       socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
@@ -846,7 +853,7 @@ export function createServer(app) {
   const heartbeat = setInterval(() => {
     for (const ws of wss.clients) ws.ping();
   }, 30000);
-  server.on('close', () => clearInterval(heartbeat));
+  server.on('close', () => { clearInterval(heartbeat); telecomando.close(); });
 
   // pagine /music che suonano davvero (senza contare i riquadri "in riproduzione")
   function musicPages() {

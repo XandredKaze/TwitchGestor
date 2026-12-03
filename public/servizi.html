@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#121016">
+  <title>Servizi</title>
+  <link rel="icon" type="image/png" href="/images/twitchgestor.png">
+  <link rel="apple-touch-icon" href="/images/twitchgestor.png">
+  <style>
+    :root { color-scheme: dark; --bg: #121016; --panel: #1c1a24; --line: #2c2936; --text: #ece8f2; --muted: #a49fb0; --accent: #e36dc9; --lilla: #b79cf0; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    main { max-width: 760px; margin: 0 auto; padding: 28px 18px 48px; }
+    h1 { margin: 0 0 4px; font-size: 28px; letter-spacing: .5px; }
+    h1 span { color: var(--accent); }
+    h2 { margin: 30px 0 10px; font-size: 14px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--muted); }
+    .sub { margin: 0; color: var(--muted); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+    .card { display: flex; gap: 14px; align-items: center; padding: 16px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); color: inherit; text-decoration: none; transition: border-color .15s, transform .15s; }
+    .card:hover, .card:focus-visible { border-color: var(--accent); transform: translateY(-2px); outline: none; }
+    .card .icon { font-size: 30px; width: 44px; text-align: center; flex: none; }
+    .card b { display: block; font-size: 17px; }
+    .card small { display: block; color: var(--muted); font-size: 13px; }
+    .dot { font-size: 11px; margin-left: 4px; color: var(--muted); }
+    .dot.on { color: #3dd68c; }
+    .dot.off { color: #e5484d; }
+    .list .card { padding: 12px 16px; }
+    .list .card .icon { font-size: 22px; width: 32px; }
+    .hint { color: var(--muted); font-size: 13px; margin: 10px 2px 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Xandred <span>Kaze</span></h1>
+    <p class="sub">Tutti i servizi del server, in un posto solo.</p>
+    <h2>Servizi</h2>
+    <div class="grid" id="services"></div>
+    <h2>App da scaricare</h2>
+    <div class="grid list" id="apps"></div>
+    <p class="hint">Windows, la prima volta, avvisa che è un programma "non riconosciuto": Ulteriori informazioni → Esegui comunque.
+      Sul telefono Android, permetti l'installazione dal browser quando lo chiede.</p>
+  </main>
+  <script src="/common.js"></script>
+  <script>
+    (async function () {
+      const { el, api, token } = window.TG;
+      const withToken = (url) => (token() ? `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token())}` : url);
+      const card = (s) => el('a', { className: 'card', href: s.href, ...(s.external ? { target: '_blank', rel: 'noopener' } : {}) },
+        el('span', { className: 'icon', 'aria-hidden': 'true' }, s.icon),
+        el('span', {}, el('b', {}, s.name, s.dot ?? null), el('small', {}, s.desc)));
+
+      const state = await api('/api/state', { method: 'GET', quiet: true });
+      window.TG.publicTools = state?.publicTools ?? null;
+      const pcDot = el('span', { className: 'dot' }, '●');
+      const services = [
+        { icon: '📡', name: 'TwitchGestor', desc: 'Alert, chat, comandi, statistiche, programmazione e musica delle live.', href: '/dashboard' },
+        state?.managed ? { icon: '🐺', name: 'Howl-UP', desc: 'Agenda, cose da fare e annunci (Telegram, Discord, Instagram).', href: withToken(`${window.TG.toolBase('howlup', 3100)}/`), external: true } : null,
+        state?.managed ? { icon: '🎵', name: 'Musicante', desc: 'Scarica musica in MP3 nella libreria delle live.', href: withToken(`${window.TG.toolBase('musicante', 3200)}/`), external: true } : null,
+        { icon: '🖱️', name: 'Telecomando PC', desc: 'Il telefono diventa mouse e tastiera del PC, anche fuori casa.', href: '/telecomando', dot: pcDot },
+      ].filter(Boolean);
+      document.getElementById('services').replaceChildren(...services.map(card));
+
+      const apps = [
+        { icon: '🐺', name: 'Howl-UP', desc: 'App per Android', href: '/scarica/HowlUP.apk' },
+        { icon: '🎧', name: 'Musicante Player', desc: 'App per Android', href: '/scarica/MusicantePlayer.apk' },
+        { icon: '💻', name: 'Musicante Player', desc: 'Programma per Windows', href: '/scarica/MusicantePlayer.exe' },
+        { icon: '🦔', name: 'Silver', desc: 'Il compagno sul desktop (Windows)', href: '/scarica/Silver.exe' },
+      ];
+      document.getElementById('apps').replaceChildren(...apps.map(card));
+
+      // il PC del telecomando è acceso e collegato?
+      const pc = await api('/api/telecomando', { method: 'GET', quiet: true });
+      if (pc) { pcDot.classList.add(pc.online ? 'on' : 'off'); pcDot.title = pc.online ? `Collegato: ${pc.name}` : 'PC non collegato'; }
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#121016">
+  <title>Telecomando PC</title>
+  <link rel="icon" type="image/png" href="/images/twitchgestor.png">
+  <style>
+    :root { color-scheme: dark; --bg: #121016; --panel: #1c1a24; --line: #2c2936; --text: #ece8f2; --muted: #a49fb0; --accent: #e36dc9; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    body { display: flex; flex-direction: column; gap: 8px; padding: 10px; max-width: 560px; margin: 0 auto; }
+    header { display: flex; align-items: center; gap: 8px; }
+    header a { color: var(--muted); text-decoration: none; font-size: 22px; padding: 0 6px; }
+    #status { flex: 1; font-weight: 600; }
+    #status .dot { color: #e5484d; }
+    #status.on .dot { color: #3dd68c; }
+    #pad { flex: 1; min-height: 220px; border: 1px dashed #4a4558; border-radius: 16px; background: var(--panel); touch-action: none; display: grid; place-items: center; color: var(--muted); text-align: center; font-size: 13px; user-select: none; }
+    .row { display: flex; gap: 6px; }
+    .row > * { flex: 1; }
+    button { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 6px; touch-action: manipulation; user-select: none; }
+    button:active, button.held { border-color: var(--accent); background: #2a2133; }
+    #type { width: 100%; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+    .keys { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+    .keys button { padding: 10px 2px; font-size: 13px; }
+    label { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 8px; }
+    label input { flex: 1; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/" aria-label="Torna ai servizi">‹</a>
+    <span id="status"><span class="dot">●</span> Collegamento…</span>
+  </header>
+  <div id="pad">1 dito: muovi · tocco: clic<br>2 dita: scorri · tocco con 2 dita: clic destro</div>
+  <div class="row">
+    <button type="button" data-btn="left">Sinistro</button>
+    <button type="button" data-btn="right">Destro</button>
+  </div>
+  <input id="type" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Scrivi qui… arriva sul PC" enterkeyhint="send">
+  <div class="keys">
+    <button type="button" data-key="esc">Esc</button>
+    <button type="button" data-key="tab">Tab</button>
+    <button type="button" data-key="back">⌫</button>
+    <button type="button" data-key="enter">Invio</button>
+    <button type="button" data-key="win">Win</button>
+    <button type="button" data-key="left">←</button>
+    <button type="button" data-key="up">↑</button>
+    <button type="button" data-key="down">↓</button>
+    <button type="button" data-key="right">→</button>
+    <button type="button" data-key="tab" data-mods="alt">Alt+Tab</button>
+    <button type="button" data-key="c" data-mods="ctrl">Ctrl+C</button>
+    <button type="button" data-key="v" data-mods="ctrl">Ctrl+V</button>
+    <button type="button" data-key="z" data-mods="ctrl">Ctrl+Z</button>
+    <button type="button" data-key="voldown">Vol −</button>
+    <button type="button" data-key="volup">Vol +</button>
+  </div>
+  <label>Velocità <input id="speed" type="range" min="0.5" max="4" step="0.1" value="1.6"></label>
+  <script src="/common.js"></script>
+  <script>
+    (function () {
+      const status = document.getElementById('status');
+      const speed = document.getElementById('speed');
+      try { speed.value = localStorage.getItem('telecomandoSpeed') || speed.value; } catch { /* niente */ }
+      speed.onchange = () => { try { localStorage.setItem('telecomandoSpeed', speed.value); } catch { /* niente */ } };
+
+      // collegamento al server (si ricollega da solo)
+      let ws = null;
+      const show = (on, text) => { status.className = on ? 'on' : ''; status.innerHTML = '<span class="dot">●</span> '; status.append(text); };
+      function connect() {
+        const token = window.TG.token() ?? '';
+        ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/telecomando/ws?role=phone&token=${encodeURIComponent(token)}`);
+        ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.t === 'pc') show(m.online, m.online ? m.name : 'PC spento o non collegato'); };
+        ws.onclose = (e) => { show(false, e.code === 1006 && !token ? 'Serve la password' : 'Ricollego…'); setTimeout(connect, 2000); };
+      }
+      connect();
+      const send = (m) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
+
+      // touchpad: i movimenti si sommano e partono una volta per fotogramma
+      const pad = document.getElementById('pad');
+      const pts = new Map();
+      let acc = { x: 0, y: 0, s: 0 }; let queued = false; let start = 0; let maxTouches = 0; let travel = 0;
+      const flush = () => {
+        queued = false;
+        const x = Math.round(acc.x); const y = Math.round(acc.y); const s = Math.round(acc.s);
+        if (x || y) send({ t: 'move', x, y });
+        if (s) send({ t: 'scroll', y: s });
+        acc = { x: acc.x - x, y: acc.y - y, s: acc.s - s };
+      };
+      pad.addEventListener('pointerdown', (e) => {
+        pad.setPointerCapture(e.pointerId);
+        if (!pts.size) { start = performance.now(); maxTouches = 0; travel = 0; }
+        pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        maxTouches = Math.max(maxTouches, pts.size);
+      });
+      pad.addEventListener('pointermove', (e) => {
+        const p = pts.get(e.pointerId);
+        if (!p) return;
+        const dx = e.clientX - p.x; const dy = e.clientY - p.y;
+        p.x = e.clientX; p.y = e.clientY;
+        travel += Math.abs(dx) + Math.abs(dy);
+        const k = Number(speed.value);
+        if (pts.size === 1) { acc.x += dx * k; acc.y += dy * k; }
+        else acc.s += (-dy * 4) / pts.size; // due dita: rotella (come sul touchpad: dita su = pagina su)
+        if (!queued) { queued = true; requestAnimationFrame(flush); }
+      });
+      const up = (e) => {
+        if (!pts.delete(e.pointerId) || pts.size) return;
+        // tocco breve e quasi fermo: clic (con due dita: clic destro)
+        if (performance.now() - start < 280 && travel < 12) send({ t: 'click', b: maxTouches >= 2 ? 'right' : 'left' });
+      };
+      pad.addEventListener('pointerup', up);
+      pad.addEventListener('pointercancel', up);
+
+      // pulsanti del mouse: si possono tenere premuti (per trascinare)
+      for (const b of document.querySelectorAll('[data-btn]')) {
+        const set = (down) => { b.classList.toggle('held', down); send({ t: 'button', b: b.dataset.btn, down }); };
+        b.addEventListener('pointerdown', (e) => { e.preventDefault(); set(true); });
+        b.addEventListener('pointerup', () => set(false));
+        b.addEventListener('pointercancel', () => set(false));
+        b.addEventListener('contextmenu', (e) => e.preventDefault());
+      }
+      for (const b of document.querySelectorAll('[data-key]')) {
+        b.onclick = () => send({ t: 'key', k: b.dataset.key, mods: b.dataset.mods ? b.dataset.mods.split(',') : [] });
+      }
+
+      // tastiera: la casella tiene sempre uno spazio; se sparisce è un ⌫, il resto è testo nuovo
+      // (le tastiere dei telefoni non dicono quale tasto premi, ma cambiano il testo)
+      const type = document.getElementById('type');
+      const BASE = ' ';
+      const reset = () => { type.value = BASE; type.setSelectionRange(1, 1); };
+      reset();
+      type.addEventListener('focus', reset);
+      type.addEventListener('input', () => {
+        const v = type.value;
+        if (v.length < BASE.length) send({ t: 'key', k: 'back', mods: [] });
+        else if (v.startsWith(BASE) && v.length > 1) send({ t: 'text', s: v.slice(1) });
+        reset();
+      });
+      type.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); send({ t: 'key', k: 'enter', mods: [] }); }
+      });
+    })();
+  </script>
+</body>
+</html>
