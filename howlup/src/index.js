@@ -89,7 +89,8 @@ function rememberHost(req) {
   if (host !== linkHost && (remote || !/^100\.|\.ts\.net/.test(linkHost))) { linkHost = host; writeJson(path.join(DATA, 'link.json'), { host }); }
 }
 // l'indirizzo https di Tailscale (….ts.net:8443) va aperto in https, gli altri in http
-const linkBase = () => (linkHost ? `${/\.ts\.net:\d+$/.test(linkHost) && linkHost.endsWith(`:${HTTPS_PORT}`) ? 'https' : 'http'}://${linkHost}` : `http://${env.HOWLUP_LINK_HOST || 'twitchgestor.local'}:${PORT}`);
+// sul telefono con Termux c'è un indirizzo pubblico in https (Caddy): vale ovunque, si usa sempre quello
+const linkBase = () => (env.HOWLUP_PUBLIC_URL ? env.HOWLUP_PUBLIC_URL.replace(/\/+$/, '') : linkHost ? `${/\.ts\.net:\d+$/.test(linkHost) && linkHost.endsWith(`:${HTTPS_PORT}`) ? 'https' : 'http'}://${linkHost}` : `http://${env.HOWLUP_LINK_HOST || 'twitchgestor.local'}:${PORT}`);
 const notifyView = () => {
   const s = cleanSettings(notifySettings);
   if (!s.channels.ntfy.topic) s.channels.ntfy.topic = secrets.ntfyTopic;

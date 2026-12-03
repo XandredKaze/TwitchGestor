@@ -67,7 +67,7 @@ const MIME = {
  * (la password è la stessa della dashboard).
  */
 function shareInfo() {
-  if (!updates.isManaged()) return null;
+  if (!updates.isRaspberry()) return null;
   try {
     if (!/\[TwitchGestor\]/.test(fs.readFileSync('/etc/samba/smb.conf', 'utf8'))) return null;
   } catch { return null; }
@@ -617,7 +617,7 @@ export function createServer(app) {
         }
         // --- Accesso da fuori casa (Tailscale, solo sul Raspberry) ---
         if (url.pathname.startsWith('/api/remote')) {
-          if (!updates.isManaged() || !app.remote) return send(res, 400, { error: 'L\'accesso da fuori casa si attiva solo sul Raspberry.' });
+          if (!updates.isRaspberry() || !app.remote) return send(res, 400, { error: 'L\'accesso da fuori casa (Tailscale) si attiva solo sul Raspberry.' });
           if (route === 'POST /api/remote/install') app.remote.install();
           else if (route === 'POST /api/remote/connect') {
             const authUrl = await app.remote.connect();

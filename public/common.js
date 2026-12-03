@@ -83,6 +83,13 @@
   }
 
   window.TG = { api, el, money, shareCheck, token: () => token, API_LEVEL, RESTART_HELP, version: '' };
+  // indirizzo di Howl-UP o Musicante: in casa stessa macchina e porta sua; da fuori (https, dietro Caddy sul
+  // telefono) il loro indirizzo pubblico, se impostato (window.TG.publicTools arriva con lo stato)
+  window.TG.toolBase = (id, port) => {
+    const pub = window.TG.publicTools?.[id];
+    if (pub && location.protocol === 'https:') return pub.replace(/\/+$/, '');
+    return `http://${location.hostname}:${port}`;
+  };
 
   // Password della dashboard (DASHBOARD_TOKEN): su un dispositivo nuovo (es. il telefono) si chiede qui
   // e resta ricordata in questo browser.

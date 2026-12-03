@@ -11,7 +11,7 @@ import { YouTubeChat } from './youtube.js';
 import { YouTubeApi } from './youtubeApi.js';
 import { createServer } from './server.js';
 import { API_LEVEL, APP_VERSION, BUILD_ID, codeChangedSinceStart } from './version.js';
-import { isManaged } from './updates.js';
+import { isManaged, isRaspberry } from './updates.js';
 import https from 'node:https';
 import os from 'node:os';
 import { ensureCertificates } from './https.js';
@@ -43,7 +43,7 @@ const env = process.env;
 const port = Number(env.PORT) || 3000;
 const host = env.HOST || '127.0.0.1';
 // indirizzo https della dashboard (vedi startHttps): sul Raspberry porta 443
-let httpsPort = Number(env.HTTPS_PORT) || (isManaged() ? 443 : 0);
+let httpsPort = Number(env.HTTPS_PORT) || (isRaspberry() ? 443 : 0); // sul telefono l'https lo fa Caddy
 let httpsReady = false;
 let httpsNeedsSetup = false; // la porta 443 non è permessa: va rilanciato lo script di installazione
 let caFile = null;
@@ -761,7 +761,9 @@ const app = {
       apiLevel: API_LEVEL,
       version: APP_VERSION,
       build: BUILD_ID,
-      managed: isManaged(), // installato sul Raspberry: aggiornamenti dalla dashboard
+      managed: isManaged(), // installato con lo script (Raspberry o telefono): aggiornamenti dalla dashboard
+      // indirizzi pubblici (https, dietro Caddy sul telefono) di Howl-UP e Musicante: i link della dashboard aperta da fuori
+      publicTools: env.HOWLUP_PUBLIC_URL || env.MUSICANTE_PUBLIC_URL ? { howlup: env.HOWLUP_PUBLIC_URL || '', musicante: env.MUSICANTE_PUBLIC_URL || '' } : null,
       httpsUrl: httpsReady ? httpsBase() : null,
       httpsNeedsSetup,
       httpsHosts,
@@ -995,7 +997,7 @@ web.server.on('error', (err) => {
 // Il servizio di aggiornamento (che ha i permessi di sistema) sistema i servizi e riavvia TwitchGestor.
 // Al massimo una richiesta al giorno, per non ripetere all'infinito se qualcosa non va.
 function askSystemSetup() {
-  if (!isManaged()) return;
+  if (!isRaspberry()) return;
   const marker = path.join(DATA_DIR, 'system-setup-requested');
   try {
     if (fs.existsSync(marker) && Date.now() - fs.statSync(marker).mtimeMs < 86400000) return;
@@ -1051,7 +1053,7 @@ async function startHttps() {
 // e il nome .ts.net del Raspberry. Si controlla ogni minuto e il certificato si cambia senza riavviare.
 let httpsRefreshing = false;
 async function refreshRemote() {
-  if (!isManaged() || httpsRefreshing) return;
+  if (!isRaspberry() || httpsRefreshing) return;
   httpsRefreshing = true;
   try {
     const st = await remote.status();

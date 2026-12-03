@@ -92,6 +92,7 @@
   function renderHeader() {
     checkBuild();
     window.TG.version = state.version ?? '(programma precedente alla 1.5)';
+    window.TG.publicTools = state.publicTools ?? null;
     $('app-version').textContent = state.version ? `v${state.version}` : '';
     const { twitch, sources, overlays } = state;
     $('statuses').replaceChildren(

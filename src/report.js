@@ -39,7 +39,7 @@ export async function buildReport({ state = {} } = {}) {
   parts.push(`RAPPORTO TWITCHGESTOR · ${new Date().toLocaleString('it-IT')}`);
   section('Programma', [
     `Versione: ${APP_VERSION} (${(await updates.installedCommit()).slice(0, 7) || '?'})`,
-    `Dove gira: ${managed ? 'Raspberry (installato con lo script)' : 'PC'} · ${os.hostname()} · ${os.platform()} ${os.arch()} · Node ${process.version}`,
+    `Dove gira: ${updates.isTermux() ? 'telefono Android (Termux)' : managed ? 'Raspberry (installato con lo script)' : 'PC'} · ${os.hostname()} · ${os.platform()} ${os.arch()} · Node ${process.version}`,
     `Acceso da: ${ago(process.uptime())} · sistema acceso da: ${ago(os.uptime())}`,
     `Memoria: ${mb(os.freemem())} libera su ${mb(os.totalmem())} · carico: ${os.loadavg().map((x) => x.toFixed(2)).join(' ')}`,
   ].join('\n'));
@@ -68,7 +68,17 @@ export async function buildReport({ state = {} } = {}) {
 
   section('Aggiornamenti', JSON.stringify({ ultimo: updates.lastUpdate(), impostazioni: updates.updateSettings(), controllo: await updates.checkForUpdates().catch((e) => ({ errore: e.message })) }, null, 2));
 
-  if (managed) {
+  if (updates.isTermux()) {
+    // telefono con Termux: servizi di runit (sv) e i loro registri in $PREFIX/var/log/sv
+    const svc = [];
+    for (const s of ['twitchgestor', 'howlup', 'musicante', 'twitchgestor-update', 'caddy']) svc.push((await run('sv', ['status', s], 8000)).out.trim() || `${s}: ?`);
+    section('Servizi', svc.join('\n'));
+    const ping = async (port, p = '/') => {
+      try { const r = await fetch(`http://127.0.0.1:${port}${p}`, { signal: AbortSignal.timeout(4000) }); return `risponde (${r.status})`; } catch (err) { return `NON risponde (${err.cause?.code ?? err.name})`; }
+    };
+    section('Altre app', `Howl-UP (3100): ${await ping(3100)}\nMusicante (3200): ${await ping(3200)}`);
+  }
+  if (managed && !updates.isTermux()) {
     const svc = [];
     for (const s of SERVICES) {
       const r = await run('systemctl', ['show', s, '-p', 'ActiveState,SubState,NRestarts,ActiveEnterTimestamp,Result'], 8000);
@@ -89,7 +99,14 @@ export async function buildReport({ state = {} } = {}) {
   }
 
   section('Registro di TwitchGestor (ultime righe)', recentLogs().slice(-150).map((r) => r.line ?? String(r)).join('\n'));
-  if (managed) {
+  if (updates.isTermux()) {
+    for (const [unit, n] of [['twitchgestor-update', 80], ['howlup', 40], ['musicante', 40]]) {
+      let text = '';
+      try { text = fs.readFileSync(path.join(process.env.PREFIX ?? '', 'var', 'log', 'sv', unit, 'current'), 'utf8').split('\n').slice(-n).join('\n'); } catch (err) { text = `non leggibile (${err.message})`; }
+      section(`Registro di ${unit}`, text);
+    }
+  }
+  if (managed && !updates.isTermux()) {
     for (const [unit, n] of [['twitchgestor-update', 80], ['howlup', 40], ['musicante', 40], ['smbd', 20]]) {
       // senza le righe di servizio (apertura e chiusura delle sessioni), che coprirebbero quelle utili
       const r = await run('journalctl', ['-u', unit, '-n', String(n * 4), '--no-pager', '-o', 'short-iso'], 15000);

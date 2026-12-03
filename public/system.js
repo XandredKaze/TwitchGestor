@@ -203,14 +203,14 @@
     { file: 'Silver.exe', name: 'Silver', icon: '🦔', desc: 'Il tuo compagno sul desktop: commenta quello che fai, finge di lavorare, sta zitto in live. Parte con Windows.' },
     { file: 'MusicantePlayer.exe', name: 'Musicante Player', icon: '💻', desc: 'Ascolta sul PC la musica del Raspberry, con le stesse playlist.' },
   ];
-  const toolUrl = (t) => `http://${location.hostname}:${t.port}/${window.TG.token() ? `?token=${encodeURIComponent(window.TG.token())}` : ''}`;
+  const toolUrl = (t) => `${window.TG.toolBase(t.id, t.port)}/${window.TG.token() ? `?token=${encodeURIComponent(window.TG.token())}` : ''}`;
   function renderTools() {
     const list = $('sys-tools-list');
     list.replaceChildren(...TOOLS.map((t) => {
       const dot = el('span', { className: 'sys-tool-dot', title: 'Controllo…' }, '●');
       // acceso o spento? (da una pagina https il browser non lascia controllare un indirizzo http: si salta)
       if (location.protocol === 'http:') {
-        fetch(`http://${location.hostname}:${t.port}/`, { mode: 'no-cors', signal: AbortSignal.timeout(3000) })
+        fetch(`${window.TG.toolBase(t.id, t.port)}/`, { mode: 'no-cors', signal: AbortSignal.timeout(3000) })
           .then(() => { dot.classList.add('ok'); dot.title = 'Acceso'; })
           .catch(() => { dot.classList.add('off'); dot.title = 'Non risponde (si sta aggiornando o è spento)'; });
       } else dot.hidden = true;

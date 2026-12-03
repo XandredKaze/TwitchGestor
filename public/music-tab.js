@@ -587,7 +587,7 @@
       fill($('mu-musicante'),
         el('h2', {}, 'Scarica da un link'),
         el('p', { className: 'small' }, 'Con Musicante incolli un link (YouTube e altri siti, anche playlist intere) e i brani arrivano in MP3 direttamente in queste playlist.'),
-        el('a', { className: 'btn primary', href: `http://${location.hostname}:3200/${window.TG.token() ? `?token=${encodeURIComponent(window.TG.token())}` : ''}`, target: '_blank', rel: 'noopener' }, '⬇ Apri Musicante ↗'));
+        el('a', { className: 'btn primary', href: `${window.TG.toolBase('musicante', 3200)}/${window.TG.token() ? `?token=${encodeURIComponent(window.TG.token())}` : ''}`, target: '_blank', rel: 'noopener' }, '⬇ Apri Musicante ↗'));
     }
 
     const s = data.share;

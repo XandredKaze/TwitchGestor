@@ -34,7 +34,12 @@ const run = (cmd, args, opts = {}) => new Promise((resolve, reject) => {
 });
 const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
 
-export const isManaged = () => process.env.TWITCHGESTOR_MANAGED === 'raspberry';
+// installato con uno script che lo aggiorna da solo: sul Raspberry (scripts/raspberry) o su un telefono
+// Android con Termux (scripts/termux). Le cose di sistema del Raspberry (certificato proprio, Tailscale,
+// cartella condivisa) valgono solo lì.
+export const isManaged = () => ['raspberry', 'termux'].includes(process.env.TWITCHGESTOR_MANAGED);
+export const isRaspberry = () => process.env.TWITCHGESTOR_MANAGED === 'raspberry';
+export const isTermux = () => process.env.TWITCHGESTOR_MANAGED === 'termux';
 
 /** Versione installata (commit di git), se il programma è stato scaricato con git. */
 let installed = null;
@@ -95,7 +100,7 @@ export function lastUpdate() {
 
 /** Chiede al servizio di sistema di aggiornare adesso. */
 export function requestUpdate() {
-  if (!isManaged()) throw Object.assign(new Error('L\'aggiornamento automatico c\'è solo su Raspberry (installato con lo script).'), { status: 400 });
+  if (!isManaged()) throw Object.assign(new Error('L\'aggiornamento automatico c\'è solo se installato con lo script (Raspberry o telefono con Termux).'), { status: 400 });
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(REQUEST_FILE, new Date().toISOString());
   log.info('Aggiornamento richiesto dalla dashboard');
@@ -156,7 +161,7 @@ export function parseEnv(text) {
 }
 
 // Queste restano quelle del computer su cui importi (es. sul Raspberry HOST=0.0.0.0 e la password della dashboard).
-const LOCAL_ENV_KEYS = ['HOST', 'PORT', 'PUBLIC_URL', 'DASHBOARD_TOKEN', 'TWITCHGESTOR_MANAGED'];
+const LOCAL_ENV_KEYS = ['HOST', 'PORT', 'PUBLIC_URL', 'DASHBOARD_TOKEN', 'TWITCHGESTOR_MANAGED', 'HTTPS_PORT', 'MUSICANTE_YTDLP', 'HOWLUP_PUBLIC_URL', 'MUSICANTE_PUBLIC_URL'];
 
 /** Unisce il .env importato con quello di questo computer: chiavi di Twitch e donazioni da quello importato. */
 export function mergeEnv(localText, importedText) {
