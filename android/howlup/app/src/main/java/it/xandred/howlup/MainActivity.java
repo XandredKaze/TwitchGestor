@@ -60,7 +60,6 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences("howlup", MODE_PRIVATE);
         getWindow().setStatusBarColor(Color.parseColor(BG));
         getWindow().setNavigationBarColor(Color.parseColor(BG));
-        WebView.setWebContentsDebuggingEnabled(true); // ispezionabile da chrome://inspect con il cavo (solo i propri dati)
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor(BG));
         WebSettings s = web.getSettings();
