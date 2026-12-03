@@ -1079,8 +1079,7 @@ function notesButton() {
   const n = (data.notes ?? []).length;
   const btn = el('button', { type: 'button', className: 'notes-btn', title: 'Note', 'aria-label': `Note (${n})`, onclick: () => notesSheet() });
   btn.innerHTML = NOTEPAD_SVG; // icona fissa, nessun dato dell'utente
-  if (n) btn.append(el('i', { className: 'badge' }, String(n)));
-  return btn;
+  return btn; // niente pallino col numero: le note sono idee da tenere, non cose da smaltire
 }
 
 function noteWhen(n) {
