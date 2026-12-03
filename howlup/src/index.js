@@ -305,6 +305,12 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && /^\/ig\/[a-f0-9]{32}\.(jpg|mp4)$/.test(url.pathname)) return serveFile(res, IG_DIR, url.pathname.slice(4));
+    // l'app Android si aggiorna da qui: confronta l'impronta con la sua e scarica l'APK nuovo (lo costruisce GitHub)
+    if (route === 'GET /app/HowlUP.apk') return serveFile(res, path.join(ROOT, 'apps'), 'HowlUP.apk');
+    if (route === 'GET /app/HowlUP.apk.sha256') {
+      const apk = path.join(ROOT, 'apps', 'HowlUP.apk');
+      return send(res, 200, fs.existsSync(apk) ? crypto.createHash('sha256').update(fs.readFileSync(apk)).digest('hex') : '');
+    }
 
     if (url.pathname.startsWith('/api/')) {
       if (!authorized(req, url)) return send(res, 401, { error: 'Password mancante o sbagliata' });

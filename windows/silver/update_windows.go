@@ -43,16 +43,57 @@ func (a *app) afterStart(updated bool) {
 	}
 }
 
-// onExeVersions: cosa offre Gestor; una versione nuova di Silver la propone una volta (si aggiorna solo se dici sì)
+// onExeVersions: cosa offre Gestor (ogni 20 secondi). Se Silver o Musicante Player hanno una versione nuova
+// si aggiornano da soli: mai in live, il Player solo quando è chiuso; un tentativo al massimo ogni 30 minuti.
 func (a *app) onExeVersions(silver, player, version string) {
 	a.newSilver, a.newPlayer, a.newVersion = silver, player, version
-	if silver == "" || a.myHash == "" || silver == a.myHash || a.cfg.OfferedUpdate == silver || a.updating {
+	key := silver + "|" + player
+	if a.myHash == "" || a.updating || a.live.Load() || a.cfg.OfferedUpdate == key || time.Since(a.autoTry) < 30*time.Minute {
 		return
 	}
-	a.cfg.OfferedUpdate = silver
-	a.cfg.save()
-	a.chat.Add("silver", "C'è una versione nuova di me ("+version+"). Quando vuoi dimmi \"aggiornati\".")
-	a.brain.Alert(time.Now(), "C'è una versione nuova di me. Mi aggiorno?", []Action{{"Aggiornati", "x:update:silver"}, {"Più tardi", "x:update:no"}})
+	base := a.gestorBase()
+	if base == "" {
+		return
+	}
+	a.autoTry = time.Now()
+	a.updating = true
+	myHash := a.myHash
+	go func() {
+		exe, _ := os.Executable()
+		playerExe := readPlayerConf().Exe
+		playerOld := player != "" && playerExe != "" && fileHash(playerExe) != player
+		playerBusy := playerOld && playerRunning() // lo stai usando: si aggiorna quando è chiuso
+		ok, restart := true, false
+		var msgs []string
+		if playerOld && !playerBusy {
+			if m, err := updatePlayer(base, player); err != nil {
+				ok = false
+			} else {
+				msgs = append(msgs, m)
+			}
+		}
+		if silver != "" && silver != myHash {
+			data, err := downloadExe(base + "/scarica/Silver.exe")
+			if err == nil && len(data) >= 1<<20 && bytesHash(data) == silver && replaceExe(exe, data) == nil {
+				restart = true
+			} else {
+				ok = false
+			}
+		}
+		a.post <- func() {
+			a.updating = false
+			if ok && !playerBusy {
+				a.cfg.OfferedUpdate = key
+				a.cfg.save()
+			}
+			if len(msgs) > 0 {
+				a.chat.Add("silver", strings.Join(msgs, "\n"))
+			}
+			if restart {
+				a.restartUpdated() // la versione nuova riparte e dice "Aggiornato alla versione …"
+			}
+		}
+	}()
 }
 
 func (a *app) updateAction(choice string) bool {

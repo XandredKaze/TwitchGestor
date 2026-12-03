@@ -240,7 +240,7 @@ type config struct {
 	LastBriefing   string              `json:"lastBriefing"`
 	NoIdle         bool                `json:"noIdle"`        // niente scenette quando sei fermo
 	Away           bool                `json:"away"`          // gli hai detto "sparisci": acceso ma nascosto
-	OfferedUpdate  string              `json:"offeredUpdate"` // la versione nuova già proposta (una volta sola)
+	OfferedUpdate  string              `json:"offeredUpdate"` // le versioni (Silver|Player) già installate da soli
 	Modes          map[string][]string `json:"modes"`         // le tue modalità (modes_windows.go)
 }
 
@@ -347,6 +347,7 @@ type app struct {
 	webQuery                                 string
 	myHash, newSilver, newPlayer, newVersion string // aggiornamenti (update_windows.go)
 	updating                                 bool
+	autoTry                                  time.Time // ultimo aggiornamento automatico tentato
 	launchChoices                            []AppEntry
 	draft                                    *Draft // impegno da confermare (assist_windows.go)
 	draftAt                                  time.Time

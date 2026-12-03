@@ -77,6 +77,19 @@ public class MainActivity extends Activity {
     private void open(String server) {
         offline.setServer(server);
         web.loadUrl(server + "/player");
+        Updater.check(this, server + "/scarica/MusicantePlayer.apk");
+    }
+
+    @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        Updater.handle(this, intent);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (!PlayerService.isPlaying()) Updater.installIfReady(this); // mai mentre suona: al prossimo avvio
     }
 
     /** Il Raspberry risponde a questo indirizzo? (è Musicante Player e non un'altra cosa) */

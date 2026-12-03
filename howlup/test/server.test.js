@@ -105,3 +105,11 @@ test('app Android: resta collegata con la chiave e riceve le notifiche da confer
   assert.ok(!(await nextEvent()).pending.some((x) => x.id === p.id));
   ctl.abort();
 });
+
+test('app Android: l\'impronta dell\'APK è quella del file che si scarica', async () => {
+  const hash = await (await fetch(`${base}/app/HowlUP.apk.sha256`)).text();
+  assert.match(hash, /^[a-f0-9]{64}$/);
+  const apk = Buffer.from(await (await fetch(`${base}/app/HowlUP.apk`)).arrayBuffer());
+  const { createHash } = await import('node:crypto');
+  assert.equal(createHash('sha256').update(apk).digest('hex'), hash);
+});

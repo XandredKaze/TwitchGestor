@@ -125,6 +125,24 @@ public class MainActivity extends Activity {
         NotifyService.apply(this);
     }
 
+    @Override
+    protected void onStart() {
+        super.onStart();
+        Updater.check(this, server() + "/app/HowlUP.apk"); // al massimo ogni 30 minuti
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        Updater.handle(this, intent);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        Updater.installIfReady(this); // aggiornamento già scaricato: si installa ora che sei uscito
+    }
+
     private String server() {
         return server(prefs);
     }

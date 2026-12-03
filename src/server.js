@@ -216,17 +216,17 @@ async function saveUpload(req, kind, rawName, subfolder = '') {
  *   /ws           canale in tempo reale verso overlay e dashboard
  *   /webhooks/*   donazioni in arrivo da servizi esterni
  */
-// impronta (sha256) di un programma in windows/, ricalcolata solo quando il file cambia
+// impronta (sha256) di un programma in windows/ (o di un'app in apps/), ricalcolata solo quando il file cambia
 const exeHashes = new Map();
-function exeHash(name) {
-  const file = path.join(ROOT_DIR, 'windows', name);
+function exeHash(name, dir = 'windows') {
+  const file = path.join(ROOT_DIR, dir, name);
   let st;
   try { st = fs.statSync(file); } catch { return ''; }
   const key = `${st.size}:${st.mtimeMs}`;
-  const c = exeHashes.get(name);
+  const c = exeHashes.get(file);
   if (c?.key === key) return c.hash;
   const hash = createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-  exeHashes.set(name, { key, hash });
+  exeHashes.set(file, { key, hash });
   return hash;
 }
 
@@ -317,6 +317,8 @@ export function createServer(app) {
       if (route === 'GET /player/ping') return send(res, 200, 'musicante-player', { 'Access-Control-Allow-Origin': '*' });
       // programmi per Windows da scaricare (Musicante Player e Silver)
       // Musicante Player per Android (costruito da GitHub, vedi .github/workflows/android.yml)
+      // l'impronta dell'APK: le app Android la confrontano con la loro e, se è diversa, si aggiornano da sole
+      if (route === 'GET /scarica/MusicantePlayer.apk.sha256' || route === 'GET /scarica/HowlUP.apk.sha256') return send(res, 200, exeHash(path.basename(url.pathname, '.sha256'), 'apps'));
       if (route === 'GET /scarica/MusicantePlayer.apk' || route === 'GET /scarica/HowlUP.apk') {
         const apk = path.join(ROOT_DIR, 'apps', path.basename(url.pathname));
         if (!fs.existsSync(apk)) return send(res, 404, 'L\'app per Android non è ancora pronta: riprova tra qualche minuto, dopo il prossimo aggiornamento');

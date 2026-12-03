@@ -27,6 +27,8 @@ public class PlayerService extends Service {
     private static String title = "", artist = "";
     private static boolean playing;
 
+    static boolean isPlaying() { return playing; }
+
     private MediaSession session;
     private PowerManager.WakeLock wake;
     private WifiManager.WifiLock wifi;
