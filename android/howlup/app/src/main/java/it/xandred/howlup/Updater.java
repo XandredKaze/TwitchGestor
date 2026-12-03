@@ -4,7 +4,6 @@ import android.app.Activity;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
 import android.os.Build;
 
@@ -19,20 +18,20 @@ import java.security.MessageDigest;
 
 /**
  * Aggiornamento automatico (stesso file in Howl-UP e Musicante Player, cambia solo il package).
- * All'avvio (al massimo ogni 30 minuti) confronta l'impronta del proprio APK con quella sul server ({apk}.sha256);
+ * A ogni avvio confronta l'impronta del proprio APK con quella sul server ({apk}.sha256);
  * se è diversa scarica il nuovo APK, controlla l'impronta e lo installa.
  * La prima volta Android chiede "Aggiorna" (e di permettere l'installazione da questa app); dalle volte dopo,
  * su Android 12 e successivi, si installa senza chiedere niente quando esci dall'app.
  */
 final class Updater {
     static final String ACTION = "it.xandred.UPDATE_STATUS";
-    private static File ready; // APK nuovo scaricato, da installare quando esci dall'app
+    private static volatile File ready; // APK nuovo scaricato, da installare quando esci dall'app
+    private static volatile boolean busy; // un controllo alla volta
 
     /** All'avvio: controlla e, se serve, scarica. */
     static void check(Activity a, String apkUrl) {
-        SharedPreferences p = a.getSharedPreferences("updater", Context.MODE_PRIVATE);
-        if (System.currentTimeMillis() - p.getLong("at", 0) < 30 * 60000) return;
-        p.edit().putLong("at", System.currentTimeMillis()).apply();
+        if (busy || ready != null) return;
+        busy = true;
         Context c = a.getApplicationContext();
         new Thread(() -> {
             try {
@@ -45,6 +44,8 @@ final class Updater {
                 else install(c, f);       // Android chiede conferma: si fa subito, mentre l'app è aperta
             } catch (Exception ignored) {
                 // server irraggiungibile: si riprova al prossimo avvio
+            } finally {
+                busy = false;
             }
         }, "updater").start();
     }

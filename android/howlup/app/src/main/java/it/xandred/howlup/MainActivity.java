@@ -128,7 +128,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
-        Updater.check(this, server() + "/app/HowlUP.apk"); // al massimo ogni 30 minuti
+        Updater.check(this, server() + "/app/HowlUP.apk"); // a ogni apertura: c'è una versione nuova?
     }
 
     @Override
