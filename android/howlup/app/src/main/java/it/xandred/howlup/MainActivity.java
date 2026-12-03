@@ -60,6 +60,7 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences("howlup", MODE_PRIVATE);
         getWindow().setStatusBarColor(Color.parseColor(BG));
         getWindow().setNavigationBarColor(Color.parseColor(BG));
+        WebView.setWebContentsDebuggingEnabled(true); // ispezionabile da chrome://inspect con il cavo (solo i propri dati)
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor(BG));
         WebSettings s = web.getSettings();
@@ -101,6 +102,14 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
                 if (req.isForMainFrame()) ask("Howl-UP non risponde (" + err.getDescription() + "). Controlla che il telefono server sia acceso, o scrivi l'indirizzo giusto:");
+            }
+
+            // senza questo, un certificato non accettato lascia la pagina vuota senza dire niente
+            @Override
+            public void onReceivedSslError(WebView view, android.webkit.SslErrorHandler handler, android.net.http.SslError err) {
+                handler.cancel();
+                ask("Il certificato https di " + Uri.parse(err.getUrl()).getHost() + " non viene accettato (errore " + err.getPrimaryError()
+                    + "). Prova l'indirizzo di casa, es. 192.168.1.140:3100:");
             }
 
             @Override
