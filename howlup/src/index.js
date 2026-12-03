@@ -8,6 +8,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { Agenda, toICS, livesToEvents, upcoming } from './core/agenda.js';
 import { createTwitchLink } from './twitchgestor.js';
@@ -141,6 +143,18 @@ const MASCOT_FILE = path.join(DATA, 'mascot.png');
 const IG_DIR = path.join(DATA, 'instagram');
 fs.mkdirSync(IG_DIR, { recursive: true });
 const instagram = { token: env.INSTAGRAM_TOKEN ?? '', userId: env.INSTAGRAM_USER_ID ?? '' };
+// la musica del canale per le storie: se c'è, la storia diventa un video di 15 secondi (immagine ferma + musica)
+const MUSIC_FILE = path.join(DATA, 'story-music.mp3');
+const STORY_SECONDS = 15;
+async function storyVideo(image, start, out) {
+  await promisify(execFile)(env.FFMPEG || 'ffmpeg', [
+    '-y', '-loglevel', 'error', '-loop', '1', '-framerate', '30', '-i', image,
+    '-ss', String(start), '-t', String(STORY_SECONDS), '-i', MUSIC_FILE,
+    '-map', '0:v', '-map', '1:a', '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'stillimage', '-pix_fmt', 'yuv420p', '-r', '30',
+    '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-af', `afade=t=out:st=${STORY_SECONDS - 1}:d=1`,
+    '-t', String(STORY_SECONDS), '-shortest', '-movflags', '+faststart', out,
+  ], { timeout: 180000 });
+}
 let announceSettings = readJson(ANNOUNCE_FILE, {});
 let loginCache = { at: 0, value: '' };
 const announcements = new Announcements({
@@ -169,7 +183,13 @@ const announcements = new Announcements({
       try {
         if (!draft.igImage || !fs.existsSync(path.join(IG_DIR, draft.igImage))) throw new Error('storia non ancora pronta: apri Howl-UP e riprova');
         if (!env.HOWLUP_PUBLIC_URL) throw new Error('manca HOWLUP_PUBLIC_URL nel file .env');
-        await publishInstagramStory(instagram, `${linkBase()}/ig/${draft.igImage}`);
+        let media = { image: `${linkBase()}/ig/${draft.igImage}` };
+        if (fs.existsSync(MUSIC_FILE)) {
+          const mp4 = draft.igImage.replace(/\.jpg$/, '.mp4');
+          await storyVideo(path.join(IG_DIR, draft.igImage), s.musicStart, path.join(IG_DIR, mp4));
+          media = { video: `${linkBase()}/ig/${mp4}` };
+        }
+        await publishInstagramStory(instagram, media);
         results.instagram = 'ok';
       } catch (err) { results.instagram = err.message; }
     }
@@ -192,7 +212,7 @@ if (!env.HOWLUP_TEST) setInterval(() => announceTick().catch((err) => log(`Annun
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml',
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.mp4': 'video/mp4', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2',
 };
 
 const safeEqual = (a, b) => {
@@ -261,7 +281,7 @@ const server = http.createServer(async (req, res) => {
       return fs.createReadStream(MASCOT_FILE).pipe(res);
     }
 
-    if (req.method === 'GET' && /^\/ig\/[a-f0-9]{32}\.jpg$/.test(url.pathname)) return serveFile(res, IG_DIR, url.pathname.slice(4));
+    if (req.method === 'GET' && /^\/ig\/[a-f0-9]{32}\.(jpg|mp4)$/.test(url.pathname)) return serveFile(res, IG_DIR, url.pathname.slice(4));
 
     if (url.pathname.startsWith('/api/')) {
       if (!authorized(req, url)) return send(res, 401, { error: 'Password mancante o sbagliata' });
@@ -319,7 +339,7 @@ const server = http.createServer(async (req, res) => {
       // --- annunci ---
       if (route === 'GET /api/announce') {
         const t = await telegramTarget();
-        return send(res, 200, { settings: cleanAnnounceSettings(announceSettings), drafts: announcements.drafts, login: loginCache.value, telegramChannel: t?.channelId ? (t.channelName || 'canale') : '', instagramReady: Boolean(instagram.token && instagram.userId && env.HOWLUP_PUBLIC_URL), mascot: fs.existsSync(MASCOT_FILE) ? Math.round(fs.statSync(MASCOT_FILE).mtimeMs) : 0 });
+        return send(res, 200, { settings: cleanAnnounceSettings(announceSettings), drafts: announcements.drafts, login: loginCache.value, telegramChannel: t?.channelId ? (t.channelName || 'canale') : '', instagramReady: Boolean(instagram.token && instagram.userId && env.HOWLUP_PUBLIC_URL), music: fs.existsSync(MUSIC_FILE) ? Math.round(fs.statSync(MUSIC_FILE).mtimeMs) : 0, mascot: fs.existsSync(MASCOT_FILE) ? Math.round(fs.statSync(MASCOT_FILE).mtimeMs) : 0 });
       }
       if (route === 'PUT /api/announce') {
         announceSettings = cleanAnnounceSettings((await readBody(req)).settings);
@@ -332,6 +352,19 @@ const server = http.createServer(async (req, res) => {
         if (!m) return send(res, 400, { error: 'Serve un\'immagine PNG o WebP' });
         fs.writeFileSync(MASCOT_FILE, Buffer.from(m[2], 'base64'));
         return send(res, 200, { ok: true });
+      }
+      if (route === 'POST /api/announce/music') {
+        const body = await readBody(req, 30_000_000);
+        const m = /^data:audio\/(?:mpeg|mp3);base64,(.+)$/.exec(String(body.audio ?? ''));
+        if (!m) return send(res, 400, { error: 'Serve un file MP3' });
+        fs.writeFileSync(MUSIC_FILE, Buffer.from(m[1], 'base64'));
+        return send(res, 200, { ok: true });
+      }
+      if (route === 'DELETE /api/announce/music') { fs.rmSync(MUSIC_FILE, { force: true }); return send(res, 200, { ok: true }); }
+      if (route === 'GET /api/announce/music') {
+        if (!fs.existsSync(MUSIC_FILE)) return send(res, 404, { error: 'Nessuna musica' });
+        res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-cache' });
+        return fs.createReadStream(MUSIC_FILE).pipe(res);
       }
       if (route === 'POST /api/announce/create') return send(res, 200, { rev, draft: announcements.create((await readBody(req)).live) });
       if (route === 'DELETE /api/announce/mascot') { fs.rmSync(MASCOT_FILE, { force: true }); return send(res, 200, { ok: true }); }
@@ -348,7 +381,7 @@ const server = http.createServer(async (req, res) => {
           const draft = announcements.setImage(a[1], name);
           // via le storie che nessun annuncio usa più
           const used = new Set(announcements.drafts.map((x) => x.igImage));
-          for (const f of fs.readdirSync(IG_DIR)) if (!used.has(f)) fs.rmSync(path.join(IG_DIR, f), { force: true });
+          for (const f of fs.readdirSync(IG_DIR)) if (!used.has(f.replace(/\.mp4$/, '.jpg'))) fs.rmSync(path.join(IG_DIR, f), { force: true });
           return send(res, draft ? 200 : 404, draft ? { rev, draft } : { error: 'Annuncio non trovato' });
         }
         if (a[2] === 'dismiss') return send(res, 200, { rev, draft: announcements.dismiss(a[1]) });

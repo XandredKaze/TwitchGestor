@@ -47,6 +47,8 @@ Gira sullo stesso Raspberry di TwitchGestor, si aggiorna insieme a lui e usa la 
   (accesso unificato) e, nel file `.env` del server, `INSTAGRAM_TOKEN` (token dell'utente di sistema, non scade) e
   `INSTAGRAM_USER_ID`. La storia la disegna la pagina: si prepara da sola quando apri Howl-UP dopo l'annuncio,
   e il server la mette a disposizione di Instagram su `HOWLUP_PUBLIC_URL/ig/…` (indirizzo casuale).
+  **🎵 Con la musica:** carica un MP3 in Annunci (e scegli da che secondo parte): la storia diventa un video di
+  15 secondi (immagine + musica, fatto dal server con ffmpeg). Meglio musica tua o senza diritti.
 
 Dati: `data/howlup/agenda.json` (nelle copie di sicurezza di TwitchGestor). Avvio a mano: `npm run howlup`.
 

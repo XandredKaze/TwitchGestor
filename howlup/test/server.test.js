@@ -69,4 +69,11 @@ test('storia per Instagram: la pagina la manda, Instagram la scarica da un indir
   assert.equal(img.headers.get('content-type'), 'image/jpeg');
   assert.equal((await fetch(`${base}/ig/${'0'.repeat(32)}.jpg`)).status, 404);
   assert.equal((await (await fetch(`${base}/api/announce`, { headers: h })).json()).instagramReady, false);
+  // musica del canale per le storie video
+  assert.equal((await fetch(`${base}/api/announce/music`, { method: 'POST', headers: h, body: JSON.stringify({ audio: 'data:text/plain;base64,AA==' }) })).status, 400);
+  assert.equal((await fetch(`${base}/api/announce/music`, { method: 'POST', headers: h, body: JSON.stringify({ audio: 'data:audio/mpeg;base64,SUQz' }) })).status, 200);
+  assert.ok((await (await fetch(`${base}/api/announce`, { headers: h })).json()).music > 0);
+  assert.equal((await fetch(`${base}/api/announce/music`, { headers: h })).headers.get('content-type'), 'audio/mpeg');
+  await fetch(`${base}/api/announce/music`, { method: 'DELETE', headers: h });
+  assert.equal((await (await fetch(`${base}/api/announce`, { headers: h })).json()).music, 0);
 });

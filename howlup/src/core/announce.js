@@ -13,7 +13,7 @@ const dayText = (start, opts = { weekday: 'long', day: 'numeric', month: 'long' 
 const when = (start) => `${dayText(start)} alle ${start.slice(11)}`;
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
-export const DEFAULT_ANNOUNCE = { auto: { enabled: false, delayMin: 10 }, telegram: true, discord: true, discordWebhook: '', instagram: false };
+export const DEFAULT_ANNOUNCE = { auto: { enabled: false, delayMin: 10 }, telegram: true, discord: true, discordWebhook: '', instagram: false, musicStart: 0 };
 
 export function cleanAnnounceSettings(s = {}) {
   const o = (v) => (v && typeof v === 'object' ? v : {});
@@ -24,6 +24,7 @@ export function cleanAnnounceSettings(s = {}) {
     telegram: s.telegram !== false,
     discord: s.discord !== false,
     instagram: s.instagram === true, // pubblica davvero: si accende solo a mano
+    musicStart: Math.min(Math.max(Math.round(Number(s.musicStart) || 0), 0), 3600), // da che secondo parte la musica della storia
     discordWebhook: /^https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(hook) ? hook : '',
   };
 }

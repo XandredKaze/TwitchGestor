@@ -603,6 +603,40 @@ function weekCard() {
       el('button', { type: 'button', className: 'btn', onclick: () => download('wide', 'discord') }, '⬇ Discord')));
 }
 
+// 🎵 la musica del canale per le storie: con un MP3 caricato la storia su Instagram diventa un video di 15 secondi
+function musicBox(s, save) {
+  const start = el('input', { type: 'number', min: '0', max: '3600', step: '1', value: String(s.musicStart), style: { width: '90px' }, onchange: (e) => { s.musicStart = Number(e.target.value) || 0; save(); } });
+  const audio = ann.music ? el('audio', {
+    controls: true, preload: 'metadata', style: { width: '100%' },
+    src: `api/announce/music?token=${encodeURIComponent(token ?? '')}&v=${ann.music}`,
+    onloadedmetadata: (e) => { e.target.currentTime = s.musicStart; },
+  }) : null;
+  return el('div', { className: 'col', style: { gap: '8px', marginTop: '10px' } },
+    el('b', {}, '🎵 Musica della storia'),
+    el('p', { className: 'hint', style: { margin: '0' } }, ann.music
+      ? `La storia su Instagram diventa un video di 15 secondi con questa musica, a partire dal secondo ${s.musicStart}.`
+      : 'Carica un MP3 (sigla del canale, musica tua o senza diritti): la storia diventa un video di 15 secondi con la musica.'),
+    audio,
+    ann.music ? el('div', { className: 'row' },
+      el('label', { className: 'field', style: { margin: '0' } }, el('span', {}, 'Parte dal secondo'), start),
+      el('button', { type: 'button', className: 'btn small', onclick: () => { s.musicStart = Math.floor(audio.currentTime); save(); } }, 'Usa il punto che sto ascoltando')) : null,
+    el('div', { className: 'row' },
+      el('label', { className: 'btn small' }, ann.music ? 'Cambia musica' : 'Carica MP3', el('input', {
+        type: 'file', accept: 'audio/mpeg,.mp3', hidden: true,
+        onchange: (e) => {
+          const f = e.target.files[0];
+          if (!f) return;
+          if (f.size > 20 * 1024 * 1024) { toast('File troppo grande (massimo 20 MB)'); return; }
+          toast('Carico la musica…');
+          const r = new FileReader();
+          r.onload = async () => { if (await api('/api/announce/music', { method: 'POST', body: { audio: String(r.result).replace(/^data:audio\/mp3;/, 'data:audio/mpeg;') } })) { toast('Musica caricata 🎵'); loadAnnounce(); } };
+          r.readAsDataURL(f);
+        },
+      })),
+      ann.music ? el('button', { type: 'button', className: 'btn small danger', onclick: async () => { if (await api('/api/announce/music', { method: 'DELETE' })) loadAnnounce(); } }, 'Togli (storia senza musica)') : null),
+    el('p', { className: 'hint', style: { margin: '0' } }, 'Attenzione: Instagram riconosce le canzoni protette da copyright e può togliere l\'audio o bloccare la storia.'));
+}
+
 function viewAnnounce() {
   if (!ann) { loadAnnounce(); return [el('div', { className: 'col' }, el('h1', {}, 'Annunci'), el('p', { className: 'muted' }, 'Carico…'))]; }
   const s = structuredClone(ann.settings);
@@ -655,7 +689,8 @@ function viewAnnounce() {
             : el('b', {}, '📸 Instagram'),
           el('p', { className: 'hint' }, ann.instagramReady
             ? 'Con l\'invio (a mano o automatico) la storia viene pubblicata sul tuo account Instagram. Si prepara da sola quando apri Howl-UP dopo che è arrivato l\'annuncio.'
-            : 'Per pubblicare la storia da solo servono INSTAGRAM_TOKEN e INSTAGRAM_USER_ID nel file .env del server. Intanto puoi scaricarla e pubblicarla dall\'app di Instagram.')))),
+            : 'Per pubblicare la storia da solo servono INSTAGRAM_TOKEN e INSTAGRAM_USER_ID nel file .env del server. Intanto puoi scaricarla e pubblicarla dall\'app di Instagram.'),
+          ann.instagramReady ? musicBox(s, save) : null))),
     done.length ? el('details', { className: 'card' }, el('summary', { className: 'sum' }, `Già inviati o ignorati (${done.length})`), el('div', { className: 'col', style: { marginTop: '12px' } }, done.slice(0, 10).map(draftCard))) : null)];
 }
 

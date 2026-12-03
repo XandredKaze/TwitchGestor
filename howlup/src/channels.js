@@ -81,9 +81,10 @@ export async function announceDiscord(webhook, text, image, { fetchFn = fetch } 
 
 /**
  * Storia su Instagram (account Professionale, API di Meta). Instagram non riceve l'immagine allegata:
- * la scarica da imageUrl (un indirizzo pubblico in https), poi si pubblica quando è pronta.
+ * la scarica da un indirizzo pubblico in https (media.image, o media.video per la storia con la musica),
+ * poi si pubblica quando è pronta.
  */
-export async function publishInstagramStory({ token, userId }, imageUrl, { fetchFn = fetch, wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+export async function publishInstagramStory({ token, userId }, media, { fetchFn = fetch, wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   if (!token || !userId) throw new Error('Instagram non collegato (INSTAGRAM_TOKEN e INSTAGRAM_USER_ID nel file .env)');
   const call = async (p, params) => {
     const res = await fetchFn(`https://graph.facebook.com/v23.0/${p}`, {
@@ -96,11 +97,11 @@ export async function publishInstagramStory({ token, userId }, imageUrl, { fetch
     if (!res.ok || data.error) throw new Error(`Instagram: ${data.error?.message ?? res.status}`);
     return data;
   };
-  const { id } = await call(`${userId}/media`, { media_type: 'STORIES', image_url: imageUrl });
+  const { id } = await call(`${userId}/media`, { media_type: 'STORIES', ...(media.video ? { video_url: media.video } : { image_url: media.image }) });
   for (let i = 0; ; i++) {
     const { status_code: s } = await call(`${id}?fields=status_code`);
     if (s === 'FINISHED') break;
-    if (s === 'ERROR' || s === 'EXPIRED' || i >= 20) throw new Error(`Instagram non ha accettato l'immagine (${s})`);
+    if (s === 'ERROR' || s === 'EXPIRED' || i >= 60) throw new Error(`Instagram non ha accettato la storia (${s})`);
     await wait(3000);
   }
   await call(`${userId}/media_publish`, { creation_id: id });
