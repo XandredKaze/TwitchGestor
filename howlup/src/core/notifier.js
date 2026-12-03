@@ -7,7 +7,7 @@
  *   getSettings()    impostazioni (vedi DEFAULT_SETTINGS)
  *   getData()        { events, tasks, categories } con le live già dentro gli events
  *   getExtra()       { recap } facoltativo: l'ultima live finita (dai riepiloghi di TwitchGestor)
- *   send(msg)        manda { id, kind, title, text, repeat } ai canali (ntfy, Telegram); può essere async
+ *   send(msg)        manda { id, kind, title, text, repeat } ai canali (ntfy, Telegram, app Android); può essere async
  *   store            { load(), save(data) } per ricordare cosa è stato mandato e confermato
  */
 
@@ -18,7 +18,7 @@ export const DEFAULT_SETTINGS = {
   weekly: { enabled: true, day: 7, time: '20:00' },
   reminders: { enabled: true },
   repeat: { enabled: true, everyMin: 15, maxTimes: 6, quietFrom: '23:00', quietTo: '07:30' },
-  channels: { ntfy: { enabled: false, server: 'https://ntfy.sh', topic: '' }, telegram: { enabled: false } },
+  channels: { ntfy: { enabled: false, server: 'https://ntfy.sh', topic: '' }, telegram: { enabled: false }, app: { enabled: false } },
 };
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -53,6 +53,7 @@ export function cleanSettings(s = {}) {
         topic: /^[\w-]{6,64}$/.test(topic) ? topic : '',
       },
       telegram: { enabled: o(o(s.channels).telegram).enabled === true },
+      app: { enabled: o(o(s.channels).app).enabled === true },
     },
   };
 }

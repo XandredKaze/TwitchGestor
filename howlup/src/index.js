@@ -105,6 +105,17 @@ async function telegramTarget() {
 }
 let recapCache = { at: 0, value: null };
 let lastSend = null;
+// --- notifiche nell'app Howl-UP (Android): l'app resta collegata a /notify/stream e riceve
+// l'elenco di quelle da confermare (nuove e ripetute le fa suonare, le confermate le toglie) ---
+const appClients = new Set();
+const pendingEvent = () => `data: ${JSON.stringify({ pending: notifier.pending().map(({ id, title, text, count }) => ({ id, title, text, count })) })}\n\n`;
+function pushApp() {
+  if (!notifyView().channels.app.enabled) return;
+  const ev = pendingEvent();
+  for (const r of appClients) r.write(ev);
+}
+// un segno di vita ogni 25 secondi: così l'app si accorge se il collegamento è morto
+setInterval(() => { for (const r of appClients) r.write(':\n\n'); }, 25000).unref();
 const notifier = new Notifier({
   getSettings: notifyView,
   getData: () => ({ ...agenda.state(), events: [...agenda.events, ...livesToEvents(twitch.state.entries)] }),
@@ -118,6 +129,7 @@ const notifier = new Notifier({
     const jobs = {};
     if (s.channels.ntfy.enabled) jobs.ntfy = sendNtfy(s.channels.ntfy, msg, { ackUrl, openUrl });
     if (s.channels.telegram.enabled) jobs.telegram = telegramTarget().then((t) => sendTelegramMsg(t ?? {}, msg, { ackUrl, openUrl }));
+    if (s.channels.app.enabled) jobs.app = Promise.resolve().then(() => { pushApp(); if (!appClients.size) throw new Error('nessuna app collegata (apri Howl-UP sul telefono)'); });
     const names = Object.keys(jobs);
     const settled = await Promise.allSettled(Object.values(jobs));
     const results = {};
@@ -264,9 +276,20 @@ const server = http.createServer(async (req, res) => {
     if (a && (req.method === 'GET' || req.method === 'POST')) {
       if (!safeEqual(url.searchParams.get('k'), secrets.ackKey)) return send(res, 403, 'Link non valido');
       notifier.ack(a[1]);
+      pushApp();
       if (req.method === 'POST') return send(res, 200, { ok: true });
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Howl-UP</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#121016;color:#ece8f2;font:600 20px system-ui,sans-serif;text-align:center"><div><div style="font-size:56px">✅</div><p>Visto! La notifica non si ripete più.</p><p><a href="/#today" style="color:#e36dc9">Apri Howl-UP</a></p></div></body>');
+    }
+
+    // l'app Android resta collegata qui (stessa chiave dei "Ho visto")
+    if (route === 'GET /notify/stream') {
+      if (!safeEqual(url.searchParams.get('k'), secrets.ackKey)) return send(res, 403, 'Link non valido');
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+      res.write(notifyView().channels.app.enabled ? pendingEvent() : ':\n\n');
+      appClients.add(res);
+      req.on('close', () => appClients.delete(res));
+      return undefined;
     }
 
     // il lupo del canale per le storie (immagine pubblica come il logo)
@@ -323,7 +346,7 @@ const server = http.createServer(async (req, res) => {
       if (route === 'GET /api/install') return send(res, 200, secure.state);
       if (route === 'POST /api/install/check') return send(res, 200, await secure.refresh());
       if (route === 'GET /api/notify') {
-        return send(res, 200, { settings: notifyView(), pending: notifier.pending(), linkBase: linkBase(), last: lastSend, telegram: await telegramTarget().then((t) => (t?.chatId ? { name: t.name } : null)) });
+        return send(res, 200, { settings: notifyView(), pending: notifier.pending(), linkBase: linkBase(), last: lastSend, appKey: secrets.ackKey, apps: appClients.size, telegram: await telegramTarget().then((t) => (t?.chatId ? { name: t.name } : null)) });
       }
       if (route === 'PUT /api/notify') {
         notifySettings = cleanSettings((await readBody(req)).settings);
@@ -334,6 +357,7 @@ const server = http.createServer(async (req, res) => {
       if (route === 'POST /api/notify/ack') {
         const body = await readBody(req);
         notifier.ack(body.id ? String(body.id) : '');
+        pushApp();
         return send(res, 200, { rev, pending: notifier.pending() });
       }
       // --- annunci ---

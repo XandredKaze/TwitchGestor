@@ -9,6 +9,8 @@ import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.text.InputType;
@@ -31,7 +33,8 @@ import java.io.OutputStream;
  * Howl-UP per Android: apre l'agenda servita da Howl-UP sul telefono server, come la pagina nel browser
  * (password, schermate e aggiornamenti arrivano dal server). Qui c'è solo quello che una WebView non fa da sola:
  * salvare le immagini (storia Instagram, Discord) nella Galleria, scegliere un file (il lupo degli annunci),
- * aprire fuori i link esterni (ntfy, Telegram, Tailscale) e il tasto indietro tra le schermate.
+ * aprire fuori i link esterni (ntfy, Telegram, Tailscale), il tasto indietro tra le schermate
+ * e le notifiche senza Telegram (NotifyService, acceso da Altro → Notifiche).
  */
 public class MainActivity extends Activity {
     private static final String DEFAULT_SERVER = "https://howlup.cullary-xandred.duckdns.org:16443";
@@ -119,10 +122,15 @@ public class MainActivity extends Activity {
         setContentView(web);
         if (saved != null) web.restoreState(saved);
         else web.loadUrl(server() + "/");
+        NotifyService.apply(this);
     }
 
     private String server() {
-        return prefs.getString("server", DEFAULT_SERVER);
+        return server(prefs);
+    }
+
+    static String server(SharedPreferences p) {
+        return p.getString("server", DEFAULT_SERVER);
     }
 
     /** "192.168.1.140:3100" → "http://192.168.1.140:3100"; "howlup.dominio:16443" → "https://…" */
@@ -196,6 +204,28 @@ public class MainActivity extends Activity {
 
     /** Ponte con la pagina (window.HowlupAndroid). */
     class Bridge {
+        /** Notifiche nell'app (Altro → Notifiche): la chiave dei "Ho visto", vuota per spegnerle. */
+        @JavascriptInterface
+        public void setNotify(String key) {
+            String k = key == null ? "" : key.trim();
+            if (k.equals(prefs.getString("notifyKey", ""))) return;
+            prefs.edit().putString("notifyKey", k).remove("shown").apply();
+            runOnUiThread(() -> {
+                NotifyService.apply(MainActivity.this);
+                if (k.isEmpty()) return;
+                if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 2);
+                // senza questo Android (soprattutto Motorola) chiude il collegamento quando lo schermo è spento
+                PowerManager pm = getSystemService(PowerManager.class);
+                if (!pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
+                    } catch (ActivityNotFoundException ignored) {
+                        // telefono senza questa schermata
+                    }
+                }
+            });
+        }
+
         /** Un'immagine scaricata dalla pagina (data:image/png;base64,…): va in Galleria → Pictures/Howl-UP. */
         @JavascriptInterface
         public void save(String dataUrl, String name) {

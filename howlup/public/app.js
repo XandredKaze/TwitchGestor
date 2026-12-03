@@ -389,11 +389,14 @@ function installSection() {
 
 // ---------- notifiche (in Altro) ----------
 let notify = null;
+// nell'app Android: le dice se restare collegata per le notifiche (e con quale chiave)
+const syncApp = (n) => { if (n && window.HowlupAndroid?.setNotify) window.HowlupAndroid.setNotify(n.settings.channels.app.enabled ? n.appKey : ''); };
 async function loadNotify() {
   notify = await api('/api/notify');
+  syncApp(notify);
   if (view === 'more') render();
 }
-const CHANNEL_NAMES = { ntfy: '📱 ntfy', telegram: '✈️ Telegram' };
+const CHANNEL_NAMES = { ntfy: '📱 ntfy', telegram: '✈️ Telegram', app: '🐺 App Howl-UP' };
 function lastSendBox(last) {
   if (!last) return null;
   const entries = Object.entries(last.results ?? {});
@@ -402,12 +405,12 @@ function lastSendBox(last) {
     el('p', { className: 'small', style: { margin: '0 0 4px' } }, el('b', {}, 'Ultimo invio: '), `${at} – ${last.title}`),
     entries.length
       ? el('ul', { className: 'steps small', style: { margin: '0' } }, ...entries.map(([k, v]) => el('li', {}, `${CHANNEL_NAMES[k] ?? k}: ${v === 'ok' ? '✅ partita' : `❌ ${v}`}`)))
-      : el('p', { className: 'small', style: { margin: '0' } }, '❌ Nessun canale acceso: accendi ntfy o Telegram qui sopra.'));
+      : el('p', { className: 'small', style: { margin: '0' } }, '❌ Nessun canale acceso: accendine uno qui sopra.'));
 }
 function notifySection() {
   if (!notify) { loadNotify(); return el('section', { className: 'card' }, el('h2', {}, 'Notifiche'), el('p', { className: 'muted small' }, 'Carico…')); }
   const s = structuredClone(notify.settings);
-  const save = async () => { const r = await api('/api/notify', { method: 'PUT', body: { settings: s } }); if (r) { notify.settings = r.settings; toast('Salvato'); render(); } };
+  const save = async () => { const r = await api('/api/notify', { method: 'PUT', body: { settings: s } }); if (r) { notify.settings = r.settings; syncApp(notify); toast('Salvato'); render(); } };
   const sw = (label, get, set) => el('label', { className: 'switch' }, label, el('input', { type: 'checkbox', checked: get(), onchange: (e) => { set(e.target.checked); save(); } }));
   const timeIn = (get, set) => el('input', { type: 'time', value: get(), onchange: (e) => { if (e.target.value) { set(e.target.value); save(); } } });
   const sel = (opts, get, set) => { const x = el('select', { onchange: (e) => { set(Number(e.target.value)); save(); } }, ...opts.map(([v, l]) => el('option', { value: String(v) }, l))); x.value = String(get()); return x; };
@@ -417,7 +420,7 @@ function notifySection() {
   }, w.slice(0, 3))));
   const topic = s.channels.ntfy.topic;
   const copy = async (text) => { try { await navigator.clipboard.writeText(text); toast('Copiato'); } catch { toast('Selezionalo e copialo'); } };
-  const noChannel = !s.channels.ntfy.enabled && !s.channels.telegram.enabled;
+  const noChannel = !s.channels.ntfy.enabled && !s.channels.telegram.enabled && !s.channels.app.enabled;
   return el('section', { className: 'card notify' }, el('h2', {}, 'Notifiche'),
     noChannel ? el('p', { className: 'card warn', style: { margin: '0 0 12px' } }, '⚠️ Scegli almeno un canale qui sotto, altrimenti le notifiche non arrivano.') : null,
     el('div', { className: 'nsec' },
@@ -441,6 +444,11 @@ function notifySection() {
         el('label', { className: 'field' }, el('span', {}, 'Non di notte: dalle'), timeIn(() => s.repeat.quietFrom, (v) => { s.repeat.quietFrom = v; })),
         el('label', { className: 'field' }, el('span', {}, 'alle'), timeIn(() => s.repeat.quietTo, (v) => { s.repeat.quietTo = v; })))),
     el('h2', { style: { marginTop: '18px' } }, 'Dove arrivano'),
+    el('div', { className: 'nsec' },
+      sw('🐺 App Howl-UP (Android)', () => s.channels.app.enabled, (v) => { s.channels.app.enabled = v; }),
+      el('p', { className: 'hint' }, window.HowlupAndroid?.setNotify
+        ? `L'app resta collegata al server e ti avvisa con "✅ Ho visto" (app collegate adesso: ${notify.apps}). Android tiene una piccola notifica fissa "Howl-UP attivo": puoi nasconderla tenendola premuta.`
+        : 'Accendilo dall\'app Howl-UP sul telefono (Altro → Notifiche): quella resta collegata al server e ti avvisa da sola.')),
     el('div', { className: 'nsec' },
       sw('📱 ntfy (notifiche sul telefono)', () => s.channels.ntfy.enabled, (v) => { s.channels.ntfy.enabled = v; }),
       el('ol', { className: 'steps small' },
@@ -1191,4 +1199,4 @@ $('fab').onclick = () => {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 setInterval(() => { if (!document.hidden) load(); }, 15000);
 setInterval(() => { if (!document.hidden && !$('sheet-root').children.length) render(); }, 60000); // "tra 10 min" si aggiorna
-load(true);
+load(true).then(() => { if (window.HowlupAndroid?.setNotify && token) loadNotify(); });

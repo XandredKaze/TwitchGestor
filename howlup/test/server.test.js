@@ -77,3 +77,31 @@ test('storia per Instagram: la pagina la manda, Instagram la scarica da un indir
   await fetch(`${base}/api/announce/music`, { method: 'DELETE', headers: h });
   assert.equal((await (await fetch(`${base}/api/announce`, { headers: h })).json()).music, 0);
 });
+
+test('app Android: resta collegata con la chiave e riceve le notifiche da confermare', async () => {
+  const view = await (await fetch(`${base}/api/notify`, { headers: h })).json();
+  assert.equal((await fetch(`${base}/notify/stream?k=sbagliata`)).status, 403);
+  const settings = { ...view.settings, channels: { ...view.settings.channels, ntfy: { ...view.settings.channels.ntfy, enabled: false }, app: { enabled: true } } };
+  await fetch(`${base}/api/notify`, { method: 'PUT', headers: h, body: JSON.stringify({ settings }) });
+  const ctl = new AbortController();
+  const res = await fetch(`${base}/notify/stream?k=${view.appKey}`, { signal: ctl.signal });
+  assert.equal(res.headers.get('content-type'), 'text/event-stream; charset=utf-8');
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = '';
+  const nextEvent = async () => {
+    for (;;) {
+      const i = buf.indexOf('\n\n');
+      if (i >= 0) { const ev = buf.slice(0, i); buf = buf.slice(i + 2); if (ev.startsWith('data: ')) return JSON.parse(ev.slice(6)); continue; }
+      buf += (await reader.read()).value;
+    }
+  };
+  await nextEvent(); // l'elenco al collegamento
+  const sent = await (await fetch(`${base}/api/notify/test`, { method: 'POST', headers: h })).json();
+  assert.equal(sent.last.results.app, 'ok');
+  const { pending } = await nextEvent();
+  const p = pending.find((x) => x.title.startsWith('🧪 Prova'));
+  assert.equal(p.count, 1);
+  assert.equal((await fetch(`${base}/ack/${p.id}?k=${view.appKey}`, { method: 'POST' })).status, 200);
+  assert.ok(!(await nextEvent()).pending.some((x) => x.id === p.id));
+  ctl.abort();
+});
