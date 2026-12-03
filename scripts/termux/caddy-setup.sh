@@ -4,37 +4,48 @@
 # DuckDNS manda già tutti i "sotto-nomi" del tuo dominio al tuo indirizzo: basta un certificato *.dominio
 # (lego, verifica DNS su DuckDNS come per Cullary) e tre blocchi nel Caddyfile. Stessa porta esterna di Cullary.
 #   bash caddy-setup.sh cullary-xandred.duckdns.org          prima volta (certificato + Caddyfile)
-#   bash caddy-setup.sh cullary-xandred.duckdns.org renew    rinnovo (lo fa il cron ogni notte)
+#   bash caddy-setup.sh cullary-xandred.duckdns.org renew    rinnovo (lo fa il cron ogni notte; registro in ~/certs)
+# Serve lego v5 (quello di Termux).
 set -euo pipefail
 
 DOMAIN="${1:?scrivi il dominio, es. cullary-xandred.duckdns.org}"
 ACTION="${2:-setup}"
 DIR="$(cd "$(dirname "$0")/../.." && pwd)"
-LEGO_PATH="${LEGO_PATH:-$HOME/certs/.lego}"
+# lego v5 (quello di Termux) salva tutto in ./.lego della cartella da cui parte: la stessa del certificato di Cullary
+LEGO_DIR="${LEGO_DIR:-$HOME/certs}"
 CADDYFILE="${CADDYFILE:-$HOME/caddy/Caddyfile}"
 CADDY_PORT="${CADDY_PORT:-8443}"
 TOKEN_FILE="$HOME/.duckdns-token"
+LOG="$LEGO_DIR/rinnovo-twitchgestor.log"
 WILD="*.$DOMAIN"
-CERT="$LEGO_PATH/certificates/_.$DOMAIN.crt"
-KEY="$LEGO_PATH/certificates/_.$DOMAIN.key"
-PORT="$(grep -E '^PORT=' "$DIR/.env" 2>/dev/null | cut -d= -f2)"; PORT="${PORT:-3300}"
+CERT="$LEGO_DIR/.lego/certificates/_.$DOMAIN.crt"
+KEY="$LEGO_DIR/.lego/certificates/_.$DOMAIN.key"
+PORT="$(grep -E '^PORT=' "$DIR/.env" 2>/dev/null | cut -d= -f2 || true)"; PORT="${PORT:-3300}"
+export SVDIR="${SVDIR:-$PREFIX/var/service}" # senza, "sv" non trova i servizi (succede da SSH e da cron)
 say() { printf '\n\033[1;35m==> %s\033[0m\n' "$*"; }
 
 [ -f "$TOKEN_FILE" ] || { echo "Manca $TOKEN_FILE (il token di DuckDNS)."; exit 1; }
 command -v lego >/dev/null || pkg install -y lego >/dev/null
-# l'account di lego già usato per Cullary (la sua email è il nome della cartella)
-EMAIL="${LEGO_EMAIL:-$(ls -d "$LEGO_PATH"/accounts/*/*/ 2>/dev/null | head -1 | xargs -r basename)}"
-[ -n "$EMAIL" ] || { echo "Non trovo l'account di lego in $LEGO_PATH/accounts: lancia con LEGO_EMAIL=la-tua-email"; exit 1; }
+mkdir -p "$LEGO_DIR"
 export DUCKDNS_TOKEN="$(tr -d ' \n' < "$TOKEN_FILE")"
-LEGO=(lego --path "$LEGO_PATH" --email "$EMAIL" --accept-tos --dns duckdns --dns.resolvers 1.1.1.1:53 --domains "$WILD")
+# lego v5: le opzioni vanno dopo "run", che ottiene il certificato o lo rinnova solo quando serve (non c'è più "renew").
+# Solo il nome *.dominio: DuckDNS tiene un solo record TXT, quindi nome e wildcard non vanno chiesti insieme.
+lego_run() {
+  (cd "$LEGO_DIR" && lego run --accept-tos ${LEGO_EMAIL:+--email "$LEGO_EMAIL"} \
+    --dns duckdns --dns.resolvers 1.1.1.1:53 --domains "$WILD")
+}
 
 if [ ! -f "$CERT" ]; then
   say "Certificato per $WILD (un paio di minuti: DuckDNS deve pubblicare la verifica)"
-  "${LEGO[@]}" run
+  lego_run
 elif [ "$ACTION" = renew ]; then
   before="$(stat -c %Y "$CERT")"
-  "${LEGO[@]}" renew --days 30 >/dev/null 2>&1 || true
-  [ "$(stat -c %Y "$CERT")" = "$before" ] || sv restart caddy >/dev/null 2>&1 || true # rinnovato: Caddy lo rilegge
+  if ! lego_run >> "$LOG" 2>&1; then
+    echo "$(date '+%F %T') rinnovo di $WILD FALLITO (dettagli qui sopra)" >> "$LOG"
+    echo "Rinnovo del certificato fallito: vedi $LOG" >&2
+    exit 1
+  fi
+  [ "$(stat -c %Y "$CERT")" = "$before" ] || sv restart caddy >> "$LOG" 2>&1 # rinnovato: Caddy lo rilegge
   exit 0
 fi
 
@@ -59,11 +70,19 @@ if command -v caddy >/dev/null && ! caddy validate --config "$CADDYFILE" --adapt
   cp "$CADDYFILE.prima-di-twitchgestor" "$CADDYFILE"
   exit 1
 fi
-sv restart caddy >/dev/null 2>&1 || true
+sv restart caddy || echo "Non riesco a riavviare Caddy: fallo a mano con  sv restart caddy"
 
-say "Rinnovo automatico del certificato (cron, ogni notte)"
-LINE="37 4 * * * bash $DIR/scripts/termux/caddy-setup.sh $DOMAIN renew >/dev/null 2>&1"
-(crontab -l 2>/dev/null | grep -v 'caddy-setup.sh' ; echo "$LINE") | crontab -
+# Se un altro script del cron rinnova già *.dominio (es. ~/bin/cert-renew), non ne aggiungo un secondo.
+OTHER="$(crontab -l 2>/dev/null | grep -v 'caddy-setup.sh' | grep -oE '(\$HOME|/)[^ ]+' | sed "s|^\$HOME|$HOME|" \
+  | while read -r f; do [ -f "$f" ] && grep -qF "$WILD" "$f" && echo "$f"; done | head -1 || true)"
+if [ -n "$OTHER" ]; then
+  say "Il rinnovo di $WILD lo fa già $OTHER (cron): non aggiungo niente"
+  (crontab -l 2>/dev/null | grep -v 'caddy-setup.sh' || true) | crontab -
+else
+  say "Rinnovo automatico del certificato (cron, ogni notte; registro in $LOG)"
+  LINE="37 4 * * * bash $DIR/scripts/termux/caddy-setup.sh $DOMAIN renew >/dev/null 2>&1"
+  (crontab -l 2>/dev/null | grep -v 'caddy-setup.sh' ; echo "$LINE") | crontab -
+fi
 
 say "Fatto"
 echo "https://gestor.$DOMAIN  https://howlup.$DOMAIN  https://musica.$DOMAIN  (porta esterna, es. :16443)"

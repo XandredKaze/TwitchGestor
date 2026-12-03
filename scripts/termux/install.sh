@@ -16,7 +16,7 @@ say() { printf '\n\033[1;35m==> %s\033[0m\n' "$*"; }
 if [ -z "${PREFIX:-}" ] || [ ! -d "$PREFIX" ]; then echo "Va lanciato dentro Termux."; exit 1; fi
 
 say "Pacchetti di Termux (git, Node.js, ffmpeg, Python per yt-dlp, servizi, rsync)"
-pkg install -y git ffmpeg python termux-services rsync openssh >/dev/null
+pkg install -y git ffmpeg python termux-services rsync openssh net-tools >/dev/null # net-tools: ifconfig
 command -v node >/dev/null || pkg install -y nodejs >/dev/null
 echo "Node.js $(node -v)"
 say "yt-dlp (per Musicante)"
@@ -39,7 +39,8 @@ say "Impostazioni (.env)"
 set_env() {
   if grep -q "^$1=" .env; then sed -i "s|^$1=.*|$1=$2|" .env; else printf '%s=%s\n' "$1" "$2" >> .env; fi
 }
-grep -q '^PORT=.' .env || set_env PORT "$PORT_DEFAULT"
+# .env.example ha PORT=3000, che sul telefono è di Cullary: vuota o 3000 diventa 3300, una porta scelta a mano resta
+case "$(grep -E '^PORT=' .env | cut -d= -f2 || true)" in ''|3000) set_env PORT "$PORT_DEFAULT" ;; esac
 PORT="$(grep -E '^PORT=' .env | cut -d= -f2)"
 set_env HOST 0.0.0.0                 # OBS, Silver e il lettore dal PC di casa
 set_env TWITCHGESTOR_MANAGED termux  # aggiornamenti dalla dashboard
@@ -86,7 +87,8 @@ for _ in $(seq 1 30); do
   if curl -fsS -m 3 "http://127.0.0.1:$PORT/api/system" -H "x-dashboard-token: $TOKEN" >/dev/null 2>&1; then break; fi
   sleep 2
 done
-IP="$(ip -4 addr show wlan0 2>/dev/null | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -1)"
+# in Termux "ip" non c'è (e quello di Android non può leggere la rete); "ifconfig wlan0" non risponde, "ifconfig" sì
+IP="$( (ifconfig 2>/dev/null || true) | awk '/^wlan0/ {w=1} w && /inet / {print $2; exit}')"
 IP="${IP:-<ip del telefono>}"
 
 say "Fatto!"
