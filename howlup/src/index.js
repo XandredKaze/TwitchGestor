@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { Agenda, toICS, livesToEvents, upcoming } from './core/agenda.js';
 import { createTwitchLink } from './twitchgestor.js';
 import { Notifier, cleanSettings } from './core/notifier.js';
-import { sendNtfy, sendTelegramMsg, announceTelegram, announceDiscord } from './channels.js';
+import { sendNtfy, sendTelegramMsg, announceTelegram, announceDiscord, publishInstagramStory } from './channels.js';
 import { Announcements, cleanAnnounceSettings, announceSource } from './core/announce.js';
 import { createSecureLink } from './secure.js';
 
@@ -137,6 +137,10 @@ if (!env.HOWLUP_TEST) setInterval(notifyTick, 30000).unref();
 const ANNOUNCE_FILE = path.join(DATA, 'announce.json');
 const ANNOUNCE_STATE = path.join(DATA, 'announce-state.json');
 const MASCOT_FILE = path.join(DATA, 'mascot.png');
+// storie per Instagram: Instagram le scarica da qui (/ig/<nome a caso>.jpg, senza password ma impossibile da indovinare)
+const IG_DIR = path.join(DATA, 'instagram');
+fs.mkdirSync(IG_DIR, { recursive: true });
+const instagram = { token: env.INSTAGRAM_TOKEN ?? '', userId: env.INSTAGRAM_USER_ID ?? '' };
 let announceSettings = readJson(ANNOUNCE_FILE, {});
 let loginCache = { at: 0, value: '' };
 const announcements = new Announcements({
@@ -161,6 +165,14 @@ const announcements = new Announcements({
     if (want('discord')) {
       try { await announceDiscord(s.discordWebhook, text, imageFor('discord')); results.discord = 'ok'; } catch (err) { results.discord = err.message; }
     }
+    if (want('instagram') && draft.results?.instagram !== 'ok') {
+      try {
+        if (!draft.igImage || !fs.existsSync(path.join(IG_DIR, draft.igImage))) throw new Error('storia non ancora pronta: apri Howl-UP e riprova');
+        if (!env.HOWLUP_PUBLIC_URL) throw new Error('manca HOWLUP_PUBLIC_URL nel file .env');
+        await publishInstagramStory(instagram, `${linkBase()}/ig/${draft.igImage}`);
+        results.instagram = 'ok';
+      } catch (err) { results.instagram = err.message; }
+    }
     for (const [k, v] of Object.entries(results)) if (v !== 'ok') log(`Annuncio (${k}): ${v}`);
     return results;
   },
@@ -180,7 +192,7 @@ if (!env.HOWLUP_TEST) setInterval(() => announceTick().catch((err) => log(`Annun
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml',
-  '.png': 'image/png', '.woff2': 'font/woff2',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2',
 };
 
 const safeEqual = (a, b) => {
@@ -249,6 +261,8 @@ const server = http.createServer(async (req, res) => {
       return fs.createReadStream(MASCOT_FILE).pipe(res);
     }
 
+    if (req.method === 'GET' && /^\/ig\/[a-f0-9]{32}\.jpg$/.test(url.pathname)) return serveFile(res, IG_DIR, url.pathname.slice(4));
+
     if (url.pathname.startsWith('/api/')) {
       if (!authorized(req, url)) return send(res, 401, { error: 'Password mancante o sbagliata' });
       rememberHost(req);
@@ -305,7 +319,7 @@ const server = http.createServer(async (req, res) => {
       // --- annunci ---
       if (route === 'GET /api/announce') {
         const t = await telegramTarget();
-        return send(res, 200, { settings: cleanAnnounceSettings(announceSettings), drafts: announcements.drafts, login: loginCache.value, telegramChannel: t?.channelId ? (t.channelName || 'canale') : '', mascot: fs.existsSync(MASCOT_FILE) ? Math.round(fs.statSync(MASCOT_FILE).mtimeMs) : 0 });
+        return send(res, 200, { settings: cleanAnnounceSettings(announceSettings), drafts: announcements.drafts, login: loginCache.value, telegramChannel: t?.channelId ? (t.channelName || 'canale') : '', instagramReady: Boolean(instagram.token && instagram.userId && env.HOWLUP_PUBLIC_URL), mascot: fs.existsSync(MASCOT_FILE) ? Math.round(fs.statSync(MASCOT_FILE).mtimeMs) : 0 });
       }
       if (route === 'PUT /api/announce') {
         announceSettings = cleanAnnounceSettings((await readBody(req)).settings);
@@ -321,17 +335,28 @@ const server = http.createServer(async (req, res) => {
       }
       if (route === 'POST /api/announce/create') return send(res, 200, { rev, draft: announcements.create((await readBody(req)).live) });
       if (route === 'DELETE /api/announce/mascot') { fs.rmSync(MASCOT_FILE, { force: true }); return send(res, 200, { ok: true }); }
-      a = /^\/api\/announce\/([\w-]+)\/(send|hold|dismiss|text)$/.exec(url.pathname);
+      a = /^\/api\/announce\/([\w-]+)\/(send|hold|dismiss|text|image)$/.exec(url.pathname);
       if (a && req.method === 'POST') {
         const body = await readBody(req, 12_000_000);
         if (a[2] === 'text') return send(res, 200, { rev, draft: announcements.update(a[1], { text: body.text }) });
         if (a[2] === 'hold') return send(res, 200, { rev, draft: announcements.hold(a[1]) });
+        if (a[2] === 'image') {
+          const jpg = /^data:image\/jpeg;base64,(.+)$/.exec(String(body.image ?? ''));
+          if (!jpg) return send(res, 400, { error: 'Serve un\'immagine JPEG' });
+          const name = `${crypto.randomBytes(16).toString('hex')}.jpg`;
+          fs.writeFileSync(path.join(IG_DIR, name), Buffer.from(jpg[1], 'base64'));
+          const draft = announcements.setImage(a[1], name);
+          // via le storie che nessun annuncio usa più
+          const used = new Set(announcements.drafts.map((x) => x.igImage));
+          for (const f of fs.readdirSync(IG_DIR)) if (!used.has(f)) fs.rmSync(path.join(IG_DIR, f), { force: true });
+          return send(res, draft ? 200 : 404, draft ? { rev, draft } : { error: 'Annuncio non trovato' });
+        }
         if (a[2] === 'dismiss') return send(res, 200, { rev, draft: announcements.dismiss(a[1]) });
         if (typeof body.text === 'string') announcements.update(a[1], { text: body.text });
         const png = (v) => (/^data:image\/png;base64,/.test(v ?? '') ? Buffer.from(v.split(',')[1], 'base64') : null);
         // storia verticale per Telegram, banner orizzontale per Discord (se c'è)
         const image = body.imageDiscord ? { telegram: png(body.image), discord: png(body.imageDiscord) } : png(body.image);
-        const targets = Array.isArray(body.targets) ? body.targets.filter((x) => ['telegram', 'discord'].includes(x)) : undefined;
+        const targets = Array.isArray(body.targets) ? body.targets.filter((x) => ['telegram', 'discord', 'instagram'].includes(x)) : undefined;
         return send(res, 200, { rev, draft: await announcements.sendNow(a[1], { image, targets }) });
       }
       // --- live (Programmazione di TwitchGestor) ---

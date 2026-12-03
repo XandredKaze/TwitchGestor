@@ -57,3 +57,16 @@ test('la prova delle notifiche dice com\'è andata su ogni canale', async () => 
   const view = await (await fetch(`${base}/api/notify`, { headers: h })).json();
   assert.equal(view.last.results.ntfy, bad.last.results.ntfy);
 });
+
+test('storia per Instagram: la pagina la manda, Instagram la scarica da un indirizzo casuale', async () => {
+  const draft = (await (await fetch(`${base}/api/announce/create`, { method: 'POST', headers: h, body: JSON.stringify({ live: { id: 'x', start: '2099-01-01T21:00', title: 'Prova' } }) })).json()).draft;
+  const bad = await fetch(`${base}/api/announce/${draft.id}/image`, { method: 'POST', headers: h, body: JSON.stringify({ image: 'data:image/png;base64,AAAA' }) });
+  assert.equal(bad.status, 400);
+  const r = await (await fetch(`${base}/api/announce/${draft.id}/image`, { method: 'POST', headers: h, body: JSON.stringify({ image: 'data:image/jpeg;base64,/9j/AA==' }) })).json();
+  assert.match(r.draft.igImage, /^[a-f0-9]{32}\.jpg$/);
+  const img = await fetch(`${base}/ig/${r.draft.igImage}`);
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/jpeg');
+  assert.equal((await fetch(`${base}/ig/${'0'.repeat(32)}.jpg`)).status, 404);
+  assert.equal((await (await fetch(`${base}/api/announce`, { headers: h })).json()).instagramReady, false);
+});

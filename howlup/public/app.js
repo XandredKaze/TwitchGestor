@@ -74,6 +74,7 @@ async function load(force = false) {
   if (!r || r.unchanged) return;
   data = r;
   render();
+  if (r.announce) prepareStories();
 }
 const cat = (id) => data.categories.find((c) => c.id === id);
 const colorOf = (id) => cat(id)?.color ?? (id === 'live' ? '#e36dc9' : 'var(--accent)');
@@ -481,6 +482,23 @@ async function loadAnnounce() {
   ann = await api('/api/announce');
   if (view === 'announce') render();
 }
+// la storia per Instagram la disegna la pagina: appena c'è un annuncio nuovo la prepara e la manda al server,
+// così l'invio automatico (che parte dal server) può pubblicarla anche se non apri la scheda Annunci
+const uploadStory = (d, canvas) => api(`/api/announce/${d.id}/image`, { method: 'POST', body: { image: canvas.toDataURL('image/jpeg', 0.92) } });
+let preparing = false;
+async function prepareStories() {
+  if (preparing) return;
+  preparing = true;
+  try {
+    const a = await api('/api/announce');
+    if (!a?.settings.instagram) return;
+    for (const d of a.drafts.filter((x) => x.status === 'draft' && !x.igImage)) {
+      const c = document.createElement('canvas');
+      await drawStory(c, d, { login: a.login, mascot: await loadMascot() });
+      await uploadStory(d, c);
+    }
+  } finally { preparing = false; }
+}
 const STATUS = { draft: 'Da inviare', sent: 'Inviato', dismissed: 'Ignorato' };
 function draftCard(d) {
   // due immagini: storia verticale (Instagram e Telegram) e banner orizzontale (Discord)
@@ -497,7 +515,7 @@ function draftCard(d) {
   text.value = d.text;
   text.onchange = () => api(`/api/announce/${d.id}/text`, { method: 'POST', body: { text: text.value } });
   const mins = d.sendAt ? Math.max(0, Math.ceil((d.sendAt - Date.now()) / 60000)) : null;
-  const res = Object.entries(d.results ?? {}).map(([k, v]) => `${k === 'telegram' ? 'Telegram' : 'Discord'}: ${v === 'ok' ? '✓ inviato' : `✕ ${v}`}`).join(' · ');
+  const res = Object.entries(d.results ?? {}).map(([k, v]) => `${{ telegram: 'Telegram', discord: 'Discord', instagram: 'Instagram' }[k] ?? k}: ${v === 'ok' ? '✓ inviato' : `✕ ${v}`}`).join(' · ');
   const download = (c, prefix) => c.toBlob((b) => {
     const a = el('a', { href: URL.createObjectURL(b), download: `${prefix}-${d.kind}-${(d.lives?.[0]?.start ?? '').slice(0, 10)}.png` });
     document.body.append(a); a.click(); a.remove();
@@ -507,7 +525,7 @@ function draftCard(d) {
       el('b', {}, d.title),
       el('span', { className: `badge-s ${d.status}` }, STATUS[d.status] ?? d.status),
       el('span', { className: 'muted small' }, new Date(d.createdAt).toLocaleString('it-IT', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))),
-    mins !== null && d.status === 'draft' ? el('div', { className: 'card warn auto' }, `⏳ Si invia da solo tra ${mins} min (solo testo).`,
+    mins !== null && d.status === 'draft' ? el('div', { className: 'card warn auto' }, `⏳ Si invia da solo tra ${mins} min (${ann.settings.instagram ? 'testo e storia su Instagram' : 'solo testo'}).`,
       el('button', { type: 'button', className: 'btn small', onclick: async () => { if (await api(`/api/announce/${d.id}/hold`, { method: 'POST' })) loadAnnounce(); } }, 'Ferma')) : null,
     el('div', { className: 'draft-body' },
       el('div', { className: 'story-col' }, formatBtns, el('div', { className: 'story-box' }, canvas, banner)),
@@ -519,6 +537,7 @@ function draftCard(d) {
             type: 'button', className: 'btn primary',
             onclick: async (e) => {
               e.target.disabled = true;
+              if (ann.settings.instagram && !d.igImage) await uploadStory(d, canvas);
               const image = canvas.toDataURL('image/png');
               const imageDiscord = banner.toDataURL('image/png');
               const r = await api(`/api/announce/${d.id}/send`, { method: 'POST', body: { text: text.value, image, imageDiscord } });
@@ -613,7 +632,7 @@ function viewAnnounce() {
         el('div', { className: 'nsec' },
           sw('⏳ Invia da solo se non lo faccio io', () => s.auto.enabled, (v) => { s.auto.enabled = v; }),
           el('label', { className: 'field' }, el('span', {}, 'Dopo'), delay),
-          el('p', { className: 'hint' }, 'Parte solo il testo; la storia la invii tu dal pulsante. Fino ad allora puoi modificarlo o fermarlo.')),
+          el('p', { className: 'hint' }, 'Parte il testo (e la storia su Instagram, se è attiva qui sotto); le immagini per Telegram e Discord le invii tu dal pulsante. Fino ad allora puoi modificarlo o fermarlo.')),
         el('div', { className: 'nsec' },
           el('b', {}, '🐺 Il tuo lupo nella storia'),
           el('p', { className: 'hint' }, 'Carica l\'illustrazione del lupo del canale (PNG con lo sfondo trasparente): compare in alto accanto al titolo.'),
@@ -631,8 +650,12 @@ function viewAnnounce() {
             })),
             ann.mascot ? el('button', { type: 'button', className: 'btn small danger', onclick: async () => { if (await api('/api/announce/mascot', { method: 'DELETE' })) { mascot = undefined; loadAnnounce(); } } }, 'Togli') : null)),
         el('div', { className: 'nsec' },
-          el('b', {}, '📸 Instagram'),
-          el('p', { className: 'hint' }, 'Scarica la storia e pubblicala dall\'app di Instagram. La pubblicazione automatica con l\'account Business richiede un\'app di Meta: la possiamo aggiungere più avanti.')))),
+          ann.instagramReady
+            ? sw('📸 Storia su Instagram', () => s.instagram, (v) => { s.instagram = v; })
+            : el('b', {}, '📸 Instagram'),
+          el('p', { className: 'hint' }, ann.instagramReady
+            ? 'Con l\'invio (a mano o automatico) la storia viene pubblicata sul tuo account Instagram. Si prepara da sola quando apri Howl-UP dopo che è arrivato l\'annuncio.'
+            : 'Per pubblicare la storia da solo servono INSTAGRAM_TOKEN e INSTAGRAM_USER_ID nel file .env del server. Intanto puoi scaricarla e pubblicarla dall\'app di Instagram.')))),
     done.length ? el('details', { className: 'card' }, el('summary', { className: 'sum' }, `Già inviati o ignorati (${done.length})`), el('div', { className: 'col', style: { marginTop: '12px' } }, done.slice(0, 10).map(draftCard))) : null)];
 }
 

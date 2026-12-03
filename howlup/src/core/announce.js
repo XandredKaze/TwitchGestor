@@ -13,7 +13,7 @@ const dayText = (start, opts = { weekday: 'long', day: 'numeric', month: 'long' 
 const when = (start) => `${dayText(start)} alle ${start.slice(11)}`;
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
-export const DEFAULT_ANNOUNCE = { auto: { enabled: false, delayMin: 10 }, telegram: true, discord: true, discordWebhook: '' };
+export const DEFAULT_ANNOUNCE = { auto: { enabled: false, delayMin: 10 }, telegram: true, discord: true, discordWebhook: '', instagram: false };
 
 export function cleanAnnounceSettings(s = {}) {
   const o = (v) => (v && typeof v === 'object' ? v : {});
@@ -23,6 +23,7 @@ export function cleanAnnounceSettings(s = {}) {
     auto: { enabled: o(s.auto).enabled === true, delayMin: Number.isFinite(delay) ? Math.min(Math.max(Math.round(delay), 1), 180) : 10 },
     telegram: s.telegram !== false,
     discord: s.discord !== false,
+    instagram: s.instagram === true, // pubblica davvero: si accende solo a mano
     discordWebhook: /^https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(hook) ? hook : '',
   };
 }
@@ -160,6 +161,15 @@ export class Announcements {
     return d;
   }
 
+  /** La storia per Instagram è pronta (la disegna la pagina e la manda al server): name = file in data/howlup/instagram. */
+  setImage(id, name) {
+    const d = this.state.drafts.find((x) => x.id === id);
+    if (!d || d.status !== 'draft') return null;
+    d.igImage = name;
+    this.#save();
+    return d;
+  }
+
   /** Ferma l'invio automatico (l'annuncio resta da inviare a mano). */
   hold(id) {
     const d = this.state.drafts.find((x) => x.id === id);
@@ -184,7 +194,7 @@ export class Announcements {
     return d;
   }
 
-  /** Ogni minuto: invia quelli automatici arrivati all'ora (solo testo). */
+  /** Ogni minuto: invia quelli automatici arrivati all'ora (il testo, e la storia su Instagram se è pronta). */
   async tick() {
     for (const d of this.state.drafts.filter((x) => x.status === 'draft' && x.sendAt && x.sendAt <= this.now())) {
       d.sendAt = null;

@@ -41,8 +41,12 @@ Gira sullo stesso Raspberry di TwitchGestor, si aggiorna insieme a lui e usa la 
   con l'estetica del canale (nero con linee topografiche, titolo a blocchi lilla e bianco, cornici bianche,
   "STAY CONNECTED", ストリーマー) e, se lo carichi, il tuo lupo. "📤 Invia con la storia" lo manda al canale Telegram (quello di TwitchGestor) e a Discord
   (webhook del canale); "⬇ Storia Instagram" scarica l'immagine da pubblicare. Facoltativo: invio automatico
-  del testo dopo 5–60 minuti, fermabile. La pubblicazione automatica su Instagram (account Business) richiede
-  un'app di Meta e verrà valutata più avanti.
+  del testo dopo 5–60 minuti, fermabile.
+- **📸 Storia su Instagram** (account Professionale): con l'invio, a mano o automatico, la storia viene pubblicata
+  anche su Instagram (interruttore in Annunci → Dove inviare). Serve un'app su Meta for Developers con l'API Instagram
+  (accesso unificato) e, nel file `.env` del server, `INSTAGRAM_TOKEN` (token dell'utente di sistema, non scade) e
+  `INSTAGRAM_USER_ID`. La storia la disegna la pagina: si prepara da sola quando apri Howl-UP dopo l'annuncio,
+  e il server la mette a disposizione di Instagram su `HOWLUP_PUBLIC_URL/ig/…` (indirizzo casuale).
 
 Dati: `data/howlup/agenda.json` (nelle copie di sicurezza di TwitchGestor). Avvio a mano: `npm run howlup`.
 
