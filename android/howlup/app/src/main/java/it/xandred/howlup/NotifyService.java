@@ -31,7 +31,7 @@ import java.util.Set;
  */
 public class NotifyService extends Service {
     static final String ACK = "it.xandred.howlup.ACK";
-    private static final String CH_ALERT = "avvisi";
+    private static final String CH_ALERT = "avvisi-vibra";
     private static final String CH_LINK = "collegamento";
     private static final int ONGOING_ID = 1;
 
@@ -50,8 +50,11 @@ public class NotifyService extends Service {
     public void onCreate() {
         super.onCreate();
         NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.deleteNotificationChannel("avvisi"); // la prima versione: senza vibrazione (muta col telefono in vibrazione)
         NotificationChannel alert = new NotificationChannel(CH_ALERT, "Avvisi", NotificationManager.IMPORTANCE_HIGH);
         alert.setDescription("Buongiorno, settimana e promemoria degli impegni");
+        alert.enableVibration(true);
+        alert.setVibrationPattern(new long[] { 0, 400, 200, 400 });
         nm.createNotificationChannel(alert);
         NotificationChannel link = new NotificationChannel(CH_LINK, "Collegamento al server", NotificationManager.IMPORTANCE_MIN);
         link.setDescription("Notifica fissa che tiene Howl-UP collegato: puoi nasconderla");
@@ -162,6 +165,7 @@ public class NotifyService extends Service {
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setContentIntent(openApp())
+                .setCategory(Notification.CATEGORY_REMINDER)
                 .addAction(new Notification.Action.Builder(null, "✅ Ho visto", ackPi).build())
                 .setAutoCancel(false)
                 .build();
