@@ -49,12 +49,16 @@ elif [ "$ACTION" = renew ]; then
   exit 0
 fi
 
-if ! grep -q '# >>> TwitchGestor' "$CADDYFILE"; then
-  say "Aggiungo TwitchGestor, Howl-UP e Musicante a $CADDYFILE (copia in $CADDYFILE.prima-di-twitchgestor)"
+# I servizi stanno in un file loro (~/caddy/servizi/twitchgestor.caddy), separati da Cullary:
+# il Caddyfile ha solo il blocco di Cullary e la riga "import servizi/*.caddy".
+SERVIZI="$(dirname "$CADDYFILE")/servizi"
+if ! grep -q '# >>> TwitchGestor' "$CADDYFILE" && [ ! -f "$SERVIZI/twitchgestor.caddy" ]; then
+  say "Aggiungo TwitchGestor, Howl-UP e Musicante in $SERVIZI/twitchgestor.caddy (copia del Caddyfile in $CADDYFILE.prima-di-twitchgestor)"
   cp "$CADDYFILE" "$CADDYFILE.prima-di-twitchgestor"
+  CREATED=1
+  mkdir -p "$SERVIZI"
   {
-    echo ""
-    echo "# >>> TwitchGestor (scripts/termux/caddy-setup.sh) — per toglierlo cancella fino a '# <<< TwitchGestor'"
+    echo "# TwitchGestor, Howl-UP e Musicante (scripts/termux/caddy-setup.sh). Per toglierli cancella questo file."
     for pair in "gestor:$PORT" "howlup:3100" "musica:3200"; do
       name="${pair%%:*}"; port="${pair##*:}"
       echo "$name.$DOMAIN:$CADDY_PORT {"
@@ -62,12 +66,14 @@ if ! grep -q '# >>> TwitchGestor' "$CADDYFILE"; then
       echo "	reverse_proxy 127.0.0.1:$port"
       echo "}"
     done
-    echo "# <<< TwitchGestor"
-  } >> "$CADDYFILE"
+  } > "$SERVIZI/twitchgestor.caddy"
+  grep -q '^import servizi/\*\.caddy' "$CADDYFILE" \
+    || printf '\n# Gli altri servizi: un file per servizio in ~/caddy/servizi/ (prima di "sv restart caddy": caddy validate)\nimport servizi/*.caddy\n' >> "$CADDYFILE"
 fi
-if command -v caddy >/dev/null && ! caddy validate --config "$CADDYFILE" --adapter caddyfile >/dev/null 2>&1; then
+if [ -n "${CREATED:-}" ] && command -v caddy >/dev/null && ! caddy validate --config "$CADDYFILE" --adapter caddyfile >/dev/null 2>&1; then
   echo "Il Caddyfile non va: rimetto la copia di prima."
   cp "$CADDYFILE.prima-di-twitchgestor" "$CADDYFILE"
+  rm -f "$SERVIZI/twitchgestor.caddy"
   exit 1
 fi
 sv restart caddy || echo "Non riesco a riavviare Caddy: fallo a mano con  sv restart caddy"
