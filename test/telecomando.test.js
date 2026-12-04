@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
 import { createTelecomando } from '../src/telecomando.js';
-import { toLine } from '../telecomando/pc.mjs';
+import { toLine, waveCall } from '../telecomando/pc.mjs';
 
 test('telecomando: il telefono con la password parla al PC con la chiave; gli altri no', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'telecomando-'));
@@ -40,6 +40,15 @@ test('telecomando: il telefono con la password parla al PC con la chiave; gli al
   phone.send(JSON.stringify({ t: 'move', x: 5, y: -3 }));
   assert.deepEqual(await got, { t: 'move', x: 5, y: -3 });
 
+  // Wave Link: il comando va al PC, lo stato torna ai telefoni (e il telefono non può fingersi il PC)
+  const wget = next(pc);
+  phone.send(JSON.stringify({ t: 'wave-get' }));
+  assert.deepEqual(await wget, { t: 'wave-get' });
+  const wstate = next(phone);
+  pc.send(JSON.stringify({ t: 'move', x: 1, y: 1 })); // dal PC passa solo lo stato di Wave
+  pc.send(JSON.stringify({ t: 'wave', mixes: [], channels: [] }));
+  assert.deepEqual(await wstate, { t: 'wave', mixes: [], channels: [] });
+
   // la chiave resta la stessa al riavvio
   assert.equal(createTelecomando({ file: path.join(dir, 't.json'), isPhone: () => false }).key(), tc.key());
   phone.close(); pc.close(); tc.close(); server.close();
@@ -57,4 +66,14 @@ test('telecomando sul PC: dai messaggi ai comandi per Windows', () => {
   assert.equal(toLine({ t: 'key', k: 'c', mods: ['ctrl', 'rm -rf'] }), 'K 67 17');
   assert.equal(toLine({ t: 'key', k: 'boh' }), null);
   assert.equal(toLine({ t: 'exec', cmd: 'x' }), null);
+});
+
+test('telecomando sul PC: dai messaggi ai comandi per Wave Link', () => {
+  assert.deepEqual(waveCall({ t: 'wave', mix: 'M1', ch: 'C1', level: 1.7 }), { method: 'setChannel', params: { id: 'C1', mixes: [{ id: 'M1', level: 1 }] } });
+  assert.deepEqual(waveCall({ t: 'wave', mix: 'M1', ch: 'C1', muted: true }), { method: 'setChannel', params: { id: 'C1', mixes: [{ id: 'M1', isMuted: true }] } });
+  assert.deepEqual(waveCall({ t: 'wave', mix: 'M1', level: -3 }), { method: 'setMix', params: { id: 'M1', level: 0 } });
+  assert.equal(waveCall({ t: 'wave', mix: 'M1' }), null); // niente da cambiare
+  assert.equal(waveCall({ t: 'wave', mix: 'M1', ch: 5, level: 1 }), null);
+  assert.equal(waveCall({ t: 'wave', ch: 'C1', level: 1 }), null);
+  assert.equal(waveCall({ t: 'wave', mix: 'M1', muted: 'sì' }), null);
 });

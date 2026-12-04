@@ -13,7 +13,7 @@ const same = (a, b) => {
   return x.length === y.length && timingSafeEqual(x, y);
 };
 // cosa può mandare il telefono (il resto si scarta)
-const TYPES = new Set(['move', 'button', 'click', 'scroll', 'text', 'key']);
+const TYPES = new Set(['move', 'button', 'click', 'scroll', 'text', 'key', 'wave', 'wave-get']);
 
 export function createTelecomando({ file, isPhone, log = () => {} }) {
   let key = '';
@@ -22,7 +22,7 @@ export function createTelecomando({ file, isPhone, log = () => {} }) {
     key = randomBytes(24).toString('hex');
     fs.writeFileSync(file, JSON.stringify({ pcKey: key }));
   }
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 8192 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
   const phones = new Set();
   let pc = null; // un PC alla volta: l'ultimo collegato
 
@@ -43,6 +43,12 @@ export function createTelecomando({ file, isPhone, log = () => {} }) {
         ws.name = String(url.searchParams.get('name') ?? 'PC').slice(0, 40);
         log.info?.(`Telecomando: collegato il PC ${ws.name}`);
         ws.on('close', () => { if (pc === ws) { pc = null; toPhones(status()); } });
+        // dal PC ai telefoni passa solo lo stato di Wave Link (volumi e muto)
+        ws.on('message', (data) => {
+          let m;
+          try { m = JSON.parse(String(data)); } catch { return; }
+          if (pc === ws && m?.t === 'wave') toPhones(m);
+        });
         toPhones(status());
         return;
       }

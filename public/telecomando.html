@@ -26,6 +26,14 @@
     .keys button { padding: 10px 2px; font-size: 13px; }
     label { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 8px; }
     label input { flex: 1; }
+    #wave { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
+    #wave .row button { padding: 8px 4px; font-size: 13px; }
+    .wrow { display: grid; grid-template-columns: 7.5em 1fr 4.2em; gap: 8px; align-items: center; font-size: 13px; }
+    .wrow span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .wrow input { width: 100%; accent-color: var(--accent); }
+    .wrow button { padding: 8px 2px; font-size: 12px; }
+    .wrow.muted input { opacity: .4; }
+    #wave-msg { color: var(--muted); font-size: 13px; }
   </style>
 </head>
 <body>
@@ -56,6 +64,11 @@
     <button type="button" data-key="voldown">Vol −</button>
     <button type="button" data-key="volup">Vol +</button>
   </div>
+  <section id="wave">
+    <div class="row" id="wave-mixes"></div>
+    <div id="wave-rows"></div>
+    <div id="wave-msg">Wave Link: in attesa del PC…</div>
+  </section>
   <label>Velocità <input id="speed" type="range" min="0.5" max="4" step="0.1" value="1.6"></label>
   <script src="/common.js"></script>
   <script>
@@ -71,11 +84,65 @@
       function connect() {
         const token = window.TG.token() ?? '';
         ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/telecomando/ws?role=phone&token=${encodeURIComponent(token)}`);
-        ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.t === 'pc') show(m.online, m.online ? m.name : 'PC spento o non collegato'); };
+        ws.onmessage = (e) => {
+          const m = JSON.parse(e.data);
+          if (m.t === 'pc') { show(m.online, m.online ? m.name : 'PC spento o non collegato'); if (m.online) send({ t: 'wave-get' }); }
+          if (m.t === 'wave') wave(m);
+        };
         ws.onclose = (e) => { show(false, e.code === 1006 && !token ? 'Serve la password' : 'Ricollego…'); setTimeout(connect, 2000); };
       }
       connect();
       const send = (m) => { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); };
+
+      // Wave Link: un mix alla volta (quello scelto in alto), volume generale del mix e poi i canali che ci sono
+      const wMixes = document.getElementById('wave-mixes');
+      const wRows = document.getElementById('wave-rows');
+      const wMsg = document.getElementById('wave-msg');
+      let wState = null; let wMix = null; let dragging = null;
+      try { wMix = localStorage.getItem('telecomandoMix'); } catch { /* niente */ }
+      function wave(m) {
+        if (m.off) { wMsg.textContent = 'Wave Link non è aperto sul PC'; wMsg.hidden = false; return; }
+        wState = m; wMsg.hidden = true;
+        if (!m.mixes.some((x) => x.id === wMix)) wMix = m.mixes[0]?.id;
+        drawWave();
+      }
+      function wRow(name, item, ch) {
+        const row = document.createElement('div');
+        row.className = 'wrow' + (item.muted ? ' muted' : '');
+        const label = document.createElement('span'); label.textContent = name;
+        const range = document.createElement('input');
+        range.type = 'range'; range.min = 0; range.max = 100; range.value = Math.round(item.level * 100);
+        const mute = document.createElement('button');
+        mute.type = 'button'; mute.textContent = item.muted ? 'Muto' : 'Attivo'; mute.classList.toggle('held', item.muted);
+        let queued = false;
+        range.addEventListener('input', () => {
+          dragging = range;
+          if (queued) return;
+          queued = true;
+          requestAnimationFrame(() => { queued = false; send({ t: 'wave', mix: wMix, ch, level: range.value / 100 }); });
+        });
+        range.addEventListener('change', () => { dragging = null; });
+        mute.onclick = () => send({ t: 'wave', mix: wMix, ch, muted: !item.muted });
+        row.append(label, range, mute);
+        return row;
+      }
+      function drawWave() {
+        if (!wState || dragging) return; // mentre trascini non si ridisegna sotto il dito
+        wMixes.replaceChildren(...wState.mixes.map((x) => {
+          const b = document.createElement('button');
+          b.type = 'button'; b.textContent = x.name.replace(/_/g, ' '); b.classList.toggle('held', x.id === wMix);
+          b.onclick = () => { wMix = x.id; try { localStorage.setItem('telecomandoMix', wMix); } catch { /* niente */ } drawWave(); };
+          return b;
+        }));
+        const mix = wState.mixes.find((x) => x.id === wMix);
+        const rows = [wRow('Generale', mix)];
+        for (const c of wState.channels) {
+          const inMix = c.mixes.find((x) => x.id === wMix);
+          if (inMix) rows.push(wRow(c.name, inMix, c.id));
+        }
+        wRows.replaceChildren(...rows);
+      }
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) send({ t: 'wave-get' }); });
 
       // touchpad: i movimenti si sommano e partono una volta per fotogramma
       const pad = document.getElementById('pad');
