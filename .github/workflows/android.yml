@@ -1,5 +1,5 @@
-# App Android (Musicante Player e Howl-UP): GitHub costruisce gli APK (gratis) quando cambia un'app o la versione,
-# e li mette in apps/MusicantePlayer.apk e apps/HowlUP.apk: il server li prende con l'aggiornamento.
+# App Android (Musicante Player, Howl-UP e Telecomando): GitHub costruisce gli APK (gratis) quando cambia un'app o la versione,
+# e li mette in apps/ (MusicantePlayer.apk, HowlUP.apk, Telecomando.apk): il server li prende con l'aggiornamento.
 name: App Android
 on:
   push:
@@ -38,14 +38,20 @@ jobs:
         env:
           MUSICANTE_KEYSTORE_PASSWORD: ${{ secrets.MUSICANTE_KEYSTORE_PASSWORD }}
         run: gradle --no-daemon assembleRelease
+      - name: Costruisci l'APK del Telecomando
+        working-directory: android/telecomando
+        env:
+          MUSICANTE_KEYSTORE_PASSWORD: ${{ secrets.MUSICANTE_KEYSTORE_PASSWORD }}
+        run: gradle --no-daemon assembleRelease
       - name: Metti gli APK nel repository
         run: |
           mkdir -p apps
           cp android/player/app/build/outputs/apk/release/app-release.apk apps/MusicantePlayer.apk
           cp android/howlup/app/build/outputs/apk/release/app-release.apk apps/HowlUP.apk
+          cp android/telecomando/app/build/outputs/apk/release/app-release.apk apps/Telecomando.apk
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add apps/MusicantePlayer.apk apps/HowlUP.apk
+          git add apps/MusicantePlayer.apk apps/HowlUP.apk apps/Telecomando.apk
           if git diff --cached --quiet; then echo "APK uguali"; exit 0; fi
           git commit -m "App Android: APK costruiti da GitHub"
           for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && break; sleep 5; done

@@ -318,8 +318,8 @@ export function createServer(app) {
       // programmi per Windows da scaricare (Musicante Player e Silver)
       // Musicante Player per Android (costruito da GitHub, vedi .github/workflows/android.yml)
       // l'impronta dell'APK: le app Android la confrontano con la loro e, se è diversa, si aggiornano da sole
-      if (route === 'GET /scarica/MusicantePlayer.apk.sha256' || route === 'GET /scarica/HowlUP.apk.sha256') return send(res, 200, exeHash(path.basename(url.pathname, '.sha256'), 'apps'));
-      if (route === 'GET /scarica/MusicantePlayer.apk' || route === 'GET /scarica/HowlUP.apk') {
+      if (/^GET \/scarica\/(MusicantePlayer|HowlUP|Telecomando)\.apk\.sha256$/.test(route)) return send(res, 200, exeHash(path.basename(url.pathname, '.sha256'), 'apps'));
+      if (/^GET \/scarica\/(MusicantePlayer|HowlUP|Telecomando)\.apk$/.test(route)) {
         const apk = path.join(ROOT_DIR, 'apps', path.basename(url.pathname));
         if (!fs.existsSync(apk)) return send(res, 404, 'L\'app per Android non è ancora pronta: riprova tra qualche minuto, dopo il prossimo aggiornamento');
         res.writeHead(200, { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': fs.statSync(apk).size, 'Content-Disposition': `attachment; filename="${path.basename(url.pathname)}"` });
